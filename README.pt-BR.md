@@ -88,12 +88,11 @@ O arquivo `Poolfessional.ini` guarda as mesmas opções e também o nome da pág
 |---|---|
 | **Versão do jogo** | Feito para a 1.0.2.1. Em qualquer outra, o plugin fica desligado |
 | **Carregador** | Testado com o VISE 0.9.8. Outros não são atendidos |
-| **NO RUBBERBANDING** | Funcionam juntos. A partir da versão 1.0.3 dele, os dois dividem uma só página MODS, com uma aba para cada |
 | **Outros mods de sinuca** | Não testados juntos, inclusive o Pool+. Dois mods que mexem na câmera ou na aposta podem atrapalhar um ao outro |
 
 ## Idiomas
 
-O mod segue sempre o idioma do jogo: inglês, português (Brasil), espanhol (Espanha e América Latina), francês, italiano, alemão, polonês, russo, japonês, coreano e chinês (simplificado e tradicional). Em qualquer outro idioma, ele aparece em inglês. A origem das palavras de sinuca está em [docs/translations.md](docs/translations.md). Correções de quem fala o idioma são muito bem-vindas.
+O mod segue sempre o idioma do jogo: inglês, português (Brasil), espanhol (Espanha e América Latina), francês, italiano, alemão, polonês, russo, japonês, coreano e chinês (simplificado e tradicional). Em qualquer outro idioma, ele aparece em inglês. A origem das palavras de sinuca está em [docs/translations.md](docs/translations.md). O mod foi feito em português e traduzido para os outros idiomas com IA, então pode haver erros. Correções de quem fala o idioma são muito bem-vindas.
 
 Russo, japonês, coreano e chinês usam as fontes do Windows, e podem ficar diferentes se elas não estiverem instaladas.
 

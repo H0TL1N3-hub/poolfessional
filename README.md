@@ -88,12 +88,11 @@ Everything is in **Start > MODS**, and changes are saved at once.
 |---|---|
 | **Game build** | Made for 1.0.2.1. On any other build the plugin stays off |
 | **Mod loader** | Tested with VISE 0.9.8. Other loaders are not supported |
-| **NO RUBBERBANDING** | Works together. From its version 1.0.3 on, both share one MODS page, with a tab for each |
 | **Other pool mods** | Not tested together, Pool+ included. Two mods that change the camera or the bet can get in each other's way |
 
 ## Languages
 
-The mod always follows the language of the game: English, Português (Brasil), Español (España), Español (Latinoamérica), Français, Italiano, Deutsch, Polski, Русский, 日本語, 한국어, 简体中文 and 繁體中文. In any other language it shows English. Where the pool words come from is in [docs/translations.md](docs/translations.md). Corrections from native speakers are very welcome.
+The mod always follows the language of the game: English, Português (Brasil), Español (España), Español (Latinoamérica), Français, Italiano, Deutsch, Polski, Русский, 日本語, 한국어, 简体中文 and 繁體中文. In any other language it shows English. Where the pool words come from is in [docs/translations.md](docs/translations.md). The mod was made in Portuguese and translated into the other languages with AI, so there may be mistakes. Corrections from native speakers are very welcome.
 
 Russian, Japanese, Korean and Chinese use the fonts of Windows, and may look different if those fonts are not installed.
 
