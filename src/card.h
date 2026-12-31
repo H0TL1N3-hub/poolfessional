@@ -18,6 +18,7 @@ std::mutex g_mx;
 Content g_face;
 ULONGLONG g_when = 0;
 std::atomic<ULONGLONG> g_hint{0};  // last time LT was held while aiming (camera.h)
+std::atomic<bool> g_hintKeys{false};  // no controller: show the keys instead
 std::atomic<ULONGLONG> g_hintSeen{0};  // last time the camera buttons were drawn
 void show(const Content& f) { std::lock_guard<std::mutex> lock(g_mx); g_face = f; g_when = GetTickCount64(); }
 
@@ -62,7 +63,19 @@ void score(Sheet& s, const Content& f) {
         const float end = s.text(name, 18, y + 40, 32, turn ? WHITE : LIGHT, FROM, 2, a * k); if (known) s.text(type, 18 + end + 12 * k, y + 40, 26, SOFT, FROM, 2, (b - 12) * k);
     }
 }
-float hintWidth(Sheet& s) { return std::ceil(std::max(s.width(T(lang::HIGHER, s), 35.7f), s.width(T(lang::ABOVE, s), 35.7f))) + 64; }
+float keyWidth(Sheet& s, int i) { return std::max(40.f, s.width(settings::g_keyName[i], 23.5f) + 22); }
+float hintWidth(Sheet& s, bool keys) {
+    const float a = s.width(T(lang::HIGHER, s), 35.7f), b = s.width(T(lang::ABOVE, s), 35.7f);
+    return std::ceil(keys ? std::max(a + keyWidth(s, 0), b + keyWidth(s, 1)) + 24 : std::max(a, b) + 64);
+}
+void keyHints(Sheet& s, float width) {  // the same two lines, each with its key
+    for (int i = 0; i < 2; ++i) {
+        if (!settings::g_key[i]) continue;
+        const float cy = 22 + 69.5f * i, w = keyWidth(s, i), x = width - 2 - w; s.box(x, cy - 20, x + w, cy + 20, BLACK); s.box(x + 2, cy - 18, x + w - 2, cy + 18, WHITE);
+        const bool sign = settings::g_keyName[i].size() == 1; const float size = sign ? 48 : 23.5f;
+        s.text(settings::g_keyName[i], x + w / 2, sign ? cy + 7 : cy + size * .35f, size, BLACK, MIDDLE); s.text(T(i ? lang::ABOVE : lang::HIGHER, s), x - 14, cy + 12.5f, 35.7f, WHITE, UNTIL, 2.4f, 1e9f, &BLACK);
+    }
+}
 void hints(Sheet& s, float width) {  // like the game's own list of buttons, 69.5 from one to the next
     for (int i = 0; i < 2; ++i) {
         const float cx = width - 22, cy = 22 + 69.5f * i; s.disc(cx, cy, 20.4f, BLACK); s.disc(cx, cy, 18.2f, WHITE); s.text(i ? L"X" : L"B", cx, cy + 23.5f * .35f, 23.5f, BLACK, MIDDLE);
@@ -101,15 +114,15 @@ void paint(const vise_draw_api_v1* d) {
     if (shared_menu::g_open) { f.kind = NOTHING; hint = false; }
     if (f.kind == NOTHING) giveBack(d, g_card);
     if (!hint) giveBack(d, g_hints);
-    static Sheet s; static Content last; static float lastE = 0, lastU = 0, hintW = 0; static int lastL = -1, hintL = -1; const int l = shared_menu::language(); const float vw = d->viewport_width, vh = d->viewport_height;
+    static Sheet s; static Content last; static float lastE = 0, lastU = 0, hintW = 0; static int lastL = -1, hintL = -1; static bool hintK = false; const bool keys = g_hintKeys; const int l = shared_menu::language(); const float vw = d->viewport_width, vh = d->viewport_height;
     if (f.kind != NOTHING) {
         float x, y, e; place(f.kind, vw, vh, x, y, e); const float raster = std::min(e, 1.74f); const bool fresh = !g_card.id || !(f == last) || e != lastE || l != lastL;  // images go up to 1024 pixels
         if (fresh) { s.clear(widthOf(f.kind), heightOf(f.kind), raster, l); f.kind == SCORE ? score(s, f) : result(s, f); last = f; lastE = e; lastL = l; }
         if (put(d, g_card, fresh ? &s : nullptr, x, y, e / raster)) g_failures = 0; else { ++g_failures; giveBack(d, g_card); }
     }
     if (hint) {  // above the game's own two lines (1313 and 1382.75 on a 1440 line screen), one step above them
-        const float u = std::min(vh / 1440, vw / 2560), raster = std::min(u, 1.74f), edge = vw / 2 + core::hudWidth(vw, vh) / 2; const bool fresh = !g_hints.id || u != lastU || l != hintL;
-        if (fresh) { s.clear(1, 1, raster, l); hintW = hintWidth(s); s.clear(hintW, 114, raster, l); hints(s, hintW); lastU = u; hintL = l; }
+        const float u = std::min(vh / 1440, vw / 2560), raster = std::min(u, 1.74f), edge = vw / 2 + core::hudWidth(vw, vh) / 2; const bool fresh = !g_hints.id || u != lastU || l != hintL || keys != hintK;
+        if (fresh) { s.clear(1, 1, raster, l); hintW = hintWidth(s, keys); s.clear(hintW, 114, raster, l); if (keys) keyHints(s, hintW); else hints(s, hintW); lastU = u; hintL = l; hintK = keys; }
         if (put(d, g_hints, fresh ? &s : nullptr, edge - (71.7f + hintW - 22) * u, vh - 287.5f * u, u / raster)) { g_failures = 0; g_hintSeen = GetTickCount64(); } else { ++g_failures; giveBack(d, g_hints); }
     }
 }

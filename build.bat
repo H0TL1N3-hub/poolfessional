@@ -14,6 +14,7 @@ rc /nologo /Isrc /fo obj\plugin.res src\plugin.rc || exit /b 1
 cl %F% /LD src\plugin.cpp obj\plugin.res /Foobj\ /Fe:Poolfessional.asi /link /NOLOGO /IMPLIB:obj\plugin.lib user32.lib gdi32.lib || exit /b 1
 if "%1"=="mod" exit /b 0
 cl %F% /LD test\fake_input.cpp /Foobj\ /Fe:obj\test\xinput1_4.dll /link /NOLOGO /IMPLIB:obj\input.lib user32.lib || exit /b 1
+cl %F% /LD test\fake_sdl.cpp /Foobj\ /Fe:obj\test\SDL3.dll /link /NOLOGO /IMPLIB:obj\sdl.lib || exit /b 1
 cl %F% test\test.cpp /Foobj\ /Fe:obj\test\test.exe /link /NOLOGO user32.lib gdi32.lib || exit /b 1
 copy /y Poolfessional.asi obj\test\plugins\ >nul
 obj\test\test.exe

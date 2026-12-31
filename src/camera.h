@@ -1,5 +1,5 @@
 // Two more cameras while you aim with LT held: B puts one a little higher than the game's, X one above the table. The same button again, letting go
-// of LT or taking the shot goes back to the game's camera. The height, lens and near clip of the one above follow Pool+ (see THIRD_PARTY.md).
+// of LT or taking the shot goes back to the game's camera. A key for each one does the same without a controller; then it stays until the key again or the shot. The height, lens and near clip of the one above follow Pool+ (see THIRD_PARTY.md).
 #pragma once
 #include "card.h"
 #include "table.h"
@@ -8,8 +8,8 @@ using namespace settings; using core::bits; using core::call; using core::Point;
 constexpr float STEADY = 0.3f;  // LT only just pressed: the game's camera may still be on its way
 enum View { NONE = -1, HIGHER, ABOVE };
 int g_wanted = NONE, g_made = HIGHER;
-bool g_held[2] = {}, g_measured = false, g_error = false;
-float g_aimed = 0, g_fovNow = 0, g_back = 1.4f, g_up = 0.8f, g_ahead = 0.5f, g_fov = 50;
+bool g_held[2] = {}, g_keyHeld[2] = {}, g_byKey = false, g_measured = false, g_error = false;
+float g_aimed = 0, g_ready = 0, g_fovNow = 0, g_back = 1.4f, g_up = 0.8f, g_ahead = 0.5f, g_fov = 50;
 uint64_t g_cam = 0;
 ULONGLONG g_released = 0;
 
@@ -67,19 +67,32 @@ void step(float dt) {
     g_why = OPENED;
     constexpr WORD kButtons[] = {core::B, core::X};
     const uint8_t* s = table::aiming(); core::Pad c;
-    const bool read = s && core::readPad(c) && !core::viseMenuOpen() && !shared_menu::g_open, aim = read && c.lt > 30;
-    g_aimed = aim ? g_aimed + dt : 0;
+    const bool free = s && !core::viseMenuOpen() && !shared_menu::g_open, read = free && core::readPad(c), aim = read && c.lt > 30;
+    g_aimed = aim ? g_aimed + dt : 0; g_ready = free ? g_ready + dt : 0;
+    const auto choose = [](int v, bool key) {
+        g_wanted = g_wanted == v ? NONE : v; g_byKey = key && g_wanted != NONE;
+        if (!g_cam && GetTickCount64() - g_released > 800) g_measured = false;  // sooner, it would measure a camera that is still coming back
+    };
+    const uint8_t* const cue = s ? s : table::withCue(); const bool front = cue && core::gameInFront();
+    for (int v = 0; v < 2; ++v) {
+        const bool down = front && settings::g_key[v] && GetAsyncKeyState(settings::g_key[v]) & 0x8000, fresh = down && !g_keyHeld[v];
+        g_keyHeld[v] = down;
+        if (!fresh) continue;
+        static int said = 0; if (said < 40) { ++said; core::log("camera: key of the %s camera: %s", v ? "top" : "high", !on(CAMERA) ? "cameras are off" : !s ? "not aiming yet" : !free ? "a menu is open" : g_wanted == v ? "closes" : "opens"); }
+        if (free && on(CAMERA)) choose(v, true);
+    }
     for (int v = 0; v < 2; ++v) {
         const bool down = read && (c.buttons & kButtons[v]), fresh = down && !g_held[v];
         g_held[v] = down;
         if (!fresh || !aim || (c.buttons & (core::DOWN | core::LEFT))) continue;
-        g_wanted = g_wanted == v ? NONE : v;
-        if (!g_cam && GetTickCount64() - g_released > 800) g_measured = false;  // sooner, it would measure a camera that is still coming back
+        choose(v, false);
     }
-    if (aim && on(CAMERA)) card::g_hint = GetTickCount64();
-    if (!aim) g_wanted = NONE;
-    if (g_wanted != NONE && g_aimed < STEADY) g_why = LT_SHORT;
-    if (!on(CAMERA) || g_wanted == NONE || g_aimed < STEADY) return release();
+    const bool keys = free && !read && (settings::g_key[0] || settings::g_key[1]);  // no controller at all
+    if ((aim || keys) && on(CAMERA)) { card::g_hintKeys = keys; card::g_hint = GetTickCount64(); }
+    if (!free || !on(CAMERA) || (!aim && !g_byKey)) { g_wanted = NONE; g_byKey = false; }
+    const bool settled = (g_byKey ? g_ready : g_aimed) >= STEADY;
+    if (g_wanted != NONE && !settled) g_why = LT_SHORT;
+    if (g_wanted == NONE || !settled) return release();
     table::Table m; table::read(s, m);
     if (!m.there[0]) { g_why = NO_CUE_BALL; return; }
     place(m);

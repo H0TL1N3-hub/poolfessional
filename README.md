@@ -35,6 +35,10 @@ Everything can be adjusted or turned off. No game file is touched.
 |---|---|---|
 | Aiming, with **LT** held | **B** | Higher camera. Again: back to the game's |
 | Aiming, with **LT** held | **X** | Camera above the table. Again: back to the game's |
+| Aiming | **,** (comma) | Higher camera, from the keyboard. Again: back to the game's |
+| Aiming | **.** (period) | Camera above the table, from the keyboard. Again: back to the game's |
+
+You can change the two keys in `Poolfessional.ini` (`high_key` and `top_key`).
 
 Letting go of LT or taking the shot also goes back to the game's camera.
 

@@ -23,7 +23,23 @@ void set(int i, int v) {
     v = std::clamp(v, kAll[i].lo, kAll[i].hi);
     if (g_value[i].exchange(v) != v) core::writeText(kAll[i].section, kAll[i].key, std::to_wstring(i == VALUE ? kValues[v] : v));
 }
+// The keys of the two cameras, higher and above: they need no controller. 0 = none. The names are the same as for open_key, plus Comma and Period.
+int g_key[2] = {VK_OEM_COMMA, VK_OEM_PERIOD};
+std::wstring g_keyName[2] = {L",", L"."};
+int keyFrom(const std::wstring& t) { return t == L"," || !_wcsicmp(t.c_str(), L"Comma") ? VK_OEM_COMMA : t == L"." || !_wcsicmp(t.c_str(), L"Period") ? VK_OEM_PERIOD : shared_menu::keyFrom(t); }
+void loadKeys() {
+    const wchar_t* const name[] = {L"high_key", L"top_key"}; const wchar_t* const def[] = {L"Comma", L"Period"};
+    const int page = shared_menu::keyFrom(core::readText(L"page", L"open_key", L"PageDown"));
+    for (int i = 0; i < 2; ++i) {
+        std::wstring t = core::readText(L"camera", name[i], def[i]); int k = keyFrom(t);
+        if (k < 0) { core::log("camera: %s is not a key it knows; using %s", i ? "top_key" : "high_key", i ? "Period" : "Comma"); k = keyFrom(def[i]); }
+        if (k && (k == (page < 0 ? VK_NEXT : page) || (i && k == g_key[0]))) { core::log("camera: %s already does something else in this mod; no key for this camera", i ? "top_key" : "high_key"); k = 0; }
+        g_key[i] = k; g_keyName[i] = k == VK_OEM_COMMA ? L"," : k == VK_OEM_PERIOD ? L"." : L"";
+        for (const auto& n : shared_menu::kKeyNames) if (k && n.key == k) for (const wchar_t* c = n.name; *c; ++c) g_keyName[i] += wchar_t(towupper(*c));
+    }
+}
 void load() {
+    loadKeys();
     for (int i = 0; i < COUNT; ++i) {
         const Setting& s = kAll[i];
         if (i != VALUE) { g_value[i] = core::readInt(s.section, s.key, s.def, s.lo, s.hi); continue; }

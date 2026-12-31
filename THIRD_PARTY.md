@@ -30,7 +30,7 @@ SOFTWARE.
 
 ## VISE
 
-`sdk/vise.h` is the plugin header of VISE 0.9.8, unchanged, by letilav0, MIT licence.
+`sdk/vise.h` is the plugin header of VISE 0.9.8, unchanged, by letilav0, MIT licence. The reading of SDL controllers (`readSdl` in `src/core.h`) is adapted from its `vicehook_pad.cpp`.
 
 ```
 MIT License

@@ -35,6 +35,10 @@ Tudo pode ser ajustado ou desligado. Nenhum arquivo do jogo é tocado.
 |---|---|---|
 | Mirando, com o **LT** apertado | **B** | Câmera mais alta. De novo: volta para a do jogo |
 | Mirando, com o **LT** apertado | **X** | Câmera de cima da mesa. De novo: volta para a do jogo |
+| Mirando | **,** (vírgula) | Câmera mais alta, pelo teclado. De novo: volta para a do jogo |
+| Mirando | **.** (ponto) | Câmera de cima da mesa, pelo teclado. De novo: volta para a do jogo |
+
+As duas teclas podem ser trocadas no `Poolfessional.ini` (`high_key` e `top_key`).
 
 Soltar o LT ou dar a tacada também volta para a câmera do jogo.
 

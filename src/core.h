@@ -127,21 +127,54 @@ float hudWidth(float w, float h) { return wideHud() ? w : std::min(w, h * 16 / 9
 // ---- controller: asks for the four pads every 2 s at most, because asking for one that is not there is slow ----
 struct Pad { DWORD packet; WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; };  // XINPUT_STATE
 enum : WORD { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, A = 0x1000, B = 0x2000, X = 0x4000 };
-bool readPad(Pad& c) {
-    static DWORD(WINAPI * f)(DWORD, Pad*) = nullptr;
+// Which library has the controller depends on the launcher. The ones already loaded by the game come first; the one of Windows is loaded only when there is none.
+using ReadXInput = DWORD(WINAPI*)(DWORD, Pad*);
+constexpr const wchar_t* kXInput[] = {L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll"};
+void padFrom(const char* name) { static const char* last = nullptr; if (last != name) { last = name; log("controller: read through %s", name); } }
+bool readXInput(Pad& c) {
+    static ReadXInput f = nullptr; static const char* from = "";
     static DWORD which = 4; static ULONGLONG later = 0;
-    c = Pad{};
-    if (!f) {
-        const HMODULE m = GetModuleHandleW(L"xinput1_4.dll");
-        if (!m || !(f = reinterpret_cast<decltype(f)>(GetProcAddress(m, "XInputGetState")))) return false;
-    }
     if (which < 4 && f(which, &c) == 0) return true;
     which = 4;
     if (GetTickCount64() < later) return false;
-    for (DWORD i = 0; i < 4; ++i) { c = Pad{}; if (f(i, &c) == 0) { which = i; return true; } }
-    later = GetTickCount64() + 2000; c = Pad{};
+    later = GetTickCount64() + 2000;
+    static const char* const names[] = {"xinput1_4", "xinput1_3", "xinput9_1_0"}; bool any = false;
+    const auto ask = [&](HMODULE m, const char* name) {
+        const auto g = m ? reinterpret_cast<ReadXInput>(GetProcAddress(m, "XInputGetState")) : nullptr; if (!g) return false;
+        any = true;
+        for (DWORD i = 0; i < 4; ++i) { c = Pad{}; if (g(i, &c) == 0) { f = g; which = i; from = name; padFrom(from); return true; } }
+        return false;
+    };
+    for (int k = 0; k < 3; ++k) if (ask(GetModuleHandleW(kXInput[k]), names[k])) return true;
+    if (!any) { static const HMODULE own = LoadLibraryExW(kXInput[0], nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32); if (ask(own, "the xinput1_4 of Windows")) return true; }
+    c = Pad{};
     return false;
 }
+// PlayStation and other controllers, when the launcher uses SDL. It only looks at the ones the launcher has open. Adapted from VISE (see THIRD_PARTY.md).
+bool readSdl(Pad& c) {
+    const HMODULE m = GetModuleHandleW(L"SDL3.dll"); if (!m) return false;
+    static HMODULE known = nullptr;
+    static uint32_t* (*list)(int*); static void* (*find)(uint32_t); static bool (*button)(void*, int); static int16_t (*axis)(void*, int); static void (*drop)(void*); static void (*lock)(); static void (*unlock)(); static const char* (*nameOf)(void*);
+    if (known != m) {
+        const auto get = [m](auto& f, const char* n) { f = reinterpret_cast<std::remove_reference_t<decltype(f)>>(GetProcAddress(m, n)); };
+        get(list, "SDL_GetGamepads"); get(find, "SDL_GetGamepadFromID"); get(button, "SDL_GetGamepadButton"); get(axis, "SDL_GetGamepadAxis"); get(drop, "SDL_free"); get(lock, "SDL_LockJoysticks"); get(unlock, "SDL_UnlockJoysticks"); get(nameOf, "SDL_GetGamepadName"); known = m;
+    }
+    if (!list || !find || !button || !axis || !drop || !lock || !unlock) return false;
+    struct Hold { Hold() { lock(); } ~Hold() { unlock(); } } const hold;  // nobody closes a controller while it is being read
+    int n = 0; uint32_t* const ids = list(&n); if (!ids) return false;
+    static constexpr WORD kButtons[] = {0x1000, 0x2000, 0x4000, 0x8000, 0x0020, 0x0400, 0x0010, 0x0040, 0x0080, 0x0100, 0x0200, UP, DOWN, LEFT, RIGHT};
+    bool any = false; c = Pad{};
+    for (int i = 0; i < n; ++i) {
+        void* const p = find(ids[i]); if (!p) continue;
+        if (const char* t = nameOf ? nameOf(p) : nullptr) if (!strcmp(t, "VISE Virtual Controller")) continue;  // that one is the keyboard
+        for (int k = 0; k < 15; ++k) if (button(p, k)) c.buttons |= kButtons[k];
+        c.lt = std::max(c.lt, BYTE(std::max<int>(axis(p, 4), 0) * 255 / 32767)); any = true;
+    }
+    drop(ids);
+    if (any) padFrom("SDL3");
+    return any;
+}
+bool readPad(Pad& c) { c = Pad{}; if (readXInput(c)) return true; if (readSdl(c)) return true; c = Pad{}; return false; }
 bool viseMenuOpen() { int32_t m = 0; return g_host->is_menu_open && g_host->is_menu_open(g_host->ctx, &m) == VISE_OK && m; }
 bool gameInFront() { DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid); return pid == GetCurrentProcessId(); }
 }  // namespace core
