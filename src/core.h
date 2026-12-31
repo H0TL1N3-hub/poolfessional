@@ -31,8 +31,13 @@ uint64_t g_ped[2] = {};
 struct Job { std::string text; const wchar_t* section = nullptr; const wchar_t* key = nullptr; std::wstring value; };  // with a key: a line of the settings file
 struct Writer { std::mutex mx; std::vector<Job> jobs; HANDLE wake = nullptr, thread = nullptr; bool quit = false; };
 Writer* g_writer = nullptr;  // never freed: the thread may outlive everything else when the game closes
+void writeLine(const wchar_t* section, const wchar_t* key, std::wstring v) {  // changes the value and keeps the explanation at the end of the line
+    wchar_t old[512]; GetPrivateProfileStringW(section, key, L"", old, 512, g_ini.c_str());
+    if (const wchar_t* note = wcschr(old, L';')) { const size_t at = note - old; v.append(at > v.size() ? at - v.size() : 1, L' '); v += note; }
+    WritePrivateProfileStringW(section, key, v.c_str(), g_ini.c_str());
+}
 void save(const Job& j) {
-    if (j.key) { WritePrivateProfileStringW(j.section, j.key, j.value.c_str(), g_ini.c_str()); return; }
+    if (j.key) { writeLine(j.section, j.key, j.value); return; }
     if (FILE* f = _wfopen(g_log.c_str(), L"ab")) { fwrite(j.text.data(), 1, j.text.size(), f); fclose(f); }
 }
 DWORD WINAPI writerThread(void* p) {
@@ -71,7 +76,8 @@ void log(const char* fmt, ...) {
     push({std::string(b) + "\r\n"});
 }
 int readInt(const wchar_t* section, const wchar_t* key, int def, int lo, int hi) { return std::clamp(int(GetPrivateProfileIntW(section, key, def, g_ini.c_str())), lo, hi); }
-std::wstring readText(const wchar_t* section, const wchar_t* key, const wchar_t* def) { wchar_t b[128]; GetPrivateProfileStringW(section, key, def, b, 128, g_ini.c_str()); return b; }
+std::wstring withoutNote(std::wstring v) { v.erase(std::min(v.find(L';'), v.size())); v.erase(v.find_last_not_of(L' ') + 1); return v; }
+std::wstring readText(const wchar_t* section, const wchar_t* key, const wchar_t* def) { wchar_t b[128]; GetPrivateProfileStringW(section, key, def, b, 128, g_ini.c_str()); return withoutNote(b); }
 void writeText(const wchar_t* section, const wchar_t* key, const std::wstring& v) { push({"", section, key, v}); }
 
 uint64_t bits(float f) { uint32_t b; memcpy(&b, &f, 4); return b; }
