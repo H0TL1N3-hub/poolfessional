@@ -71,14 +71,23 @@ uint32_t g_before = 0;
 int32_t g_clock = -1;
 float g_sum = 0, g_still = 0, g_far = 0, g_step = 0, g_showResult = 0, g_noCue = 0;
 int g_bills = 0, g_groupSaid = -9, g_turnSaid = -9;
-WORD g_buttons = 0xFFFF;
+const uint8_t* g_waiting = nullptr;  // the table took its stake and the balls are racked: the match is about to start, whoever breaks
+uint32_t g_full = 0;                 // the balls on it
 bet::Bill g_result{};
-void begin(const uint8_t* s) {
-    g_table = s; g_on = true; g_finished = g_rolling = g_sawCue = false; g_shooter = g_turnR = -1;
-    const bool fresh = table::racked(s); g_groupR = fresh ? 0 : -1;  // came in halfway: without the script nobody knows whose balls are whose
-    g_before = table::onTable(s); g_clock = table::clock(s); g_sum = table::sum(s); g_still = 1; g_far = g_noCue = 0;
-    forget(); g_rounds = g_refusals = 0; g_rest = 0; g_groupSaid = g_turnSaid = -9;
-    core::log("match: started, balls %04x%s", g_before, fresh ? "" : " (already going)");
+void begin(const uint8_t* s, const char* how) {  // with g_waiting, the search in the script memory goes on from where it is
+    const bool waited = g_waiting == s, fresh = waited || table::racked(s), broken = waited && !table::racked(s); g_waiting = nullptr;
+    g_table = s; g_on = true; g_finished = g_sawCue = false; g_rolling = broken; g_shooter = g_turnR = broken ? 1 : -1;  // broken without the cue in your hand: it was the opponent
+    g_groupR = fresh ? 0 : -1;  // came in halfway: without the script nobody knows whose balls are whose
+    g_before = broken ? g_full : table::onTable(s); g_clock = table::clock(s); g_sum = table::sum(s); g_still = broken ? 0.f : 1.f; g_far = g_noCue = 0;
+    if (!waited) { forget(); g_rounds = 0; g_rest = 0; }
+    g_refusals = 0; g_groupSaid = g_turnSaid = -9;
+    core::log("match: started (%s), balls %04x%s", how, g_before, fresh ? "" : " (already going)");
+}
+void wait(const uint8_t* cue) {  // before you aim: the match is known by its object in the script memory, or by the break
+    const uint8_t* const t = cue || !bet::g_stake || bet::g_settling ? nullptr : table::yours();
+    if (!t || (g_waiting && t != g_waiting)) { if (g_waiting && !cue) { g_waiting = nullptr; forget(); } return; }
+    if (table::racked(t)) { if (!g_waiting) { g_waiting = t; forget(); g_rounds = g_refusals = 0; g_rest = 0; } g_full = table::onTable(t); if (g_match) { bet::g_sure = true; begin(t, "in the game's memory"); } }
+    else if (g_waiting && bet::g_sure) begin(t, "the opponent broke");
 }
 void end(const char* why) { if (!g_on) return; g_on = false; forget(); core::log("match: over (%s), balls %04x", why, g_before); }
 void rules(const uint8_t* s, float dt, bool cue) {  // what the script decides, seen from outside
@@ -86,7 +95,7 @@ void rules(const uint8_t* s, float dt, bool cue) {  // what the script decides, 
     if (std::fabs(sum - g_sum) > 1e-4f) g_still = 0; else g_still += dt;
     g_sum = sum;
     if (clock != g_clock && (clock < g_clock || g_clock < 0) && !g_rolling && g_still < .5f) {  // the clock starts again at each shot
-        bet::firstShot(); g_rolling = true; g_shooter = g_sawCue || cue ? 0 : 1; g_sawCue = false; g_turnR = g_shooter;
+        g_rolling = true; g_shooter = g_sawCue || cue ? 0 : 1; g_sawCue = false; g_turnR = g_shooter;
     }
     g_clock = clock;
     if (!g_rolling) { if (cue && g_still > .4f) { g_sawCue = true; g_turnR = 0; } if (g_still > .4f) g_before = balls; return; }
@@ -103,13 +112,14 @@ void step(float dt) {
     if (bet::g_endedForMatch.exchange(false) && g_on) { end("the game said so"); g_finished = true; }
     if (g_on && !table::listed(g_table)) end("the table left the memory");
     if (g_finished && table::listed(g_table) && table::racked(g_table)) g_finished = false;  // racked again: another match on the same table
+    if (!g_on) wait(cue);
     float near_ = 0;
     if (const uint8_t* const t = g_on ? g_table : cue) {
         float o[2]; memcpy(o, t + game::ORIGIN, 8); core::g_refused = false; const core::Point p = core::point(game::GET_ENTITY_COORDS, {core::g_ped[0], core::g_ped[1], 1});
         near_ = core::g_refused ? 0 : std::hypot(p.x - o[0], p.y - o[1]); core::g_refused = false;
-        if (!(near_ < 8)) { if ((g_far += dt) > 3) end("far from the table"); } else g_far = 0;
+        if (!(near_ < table::AT_TABLE)) { if ((g_far += dt) > 3) end("far from the table"); } else g_far = 0;
     }
-    if (!g_on && cue && near_ < 8 && !(g_finished && cue == g_table && !table::racked(cue))) begin(cue);
+    if (!g_on && cue && near_ < table::AT_TABLE && !(g_finished && cue == g_table && !table::racked(cue))) begin(cue, "your turn");
     card::Content q;
     if (g_bills != bet::g_bills) { g_bills = bet::g_bills; g_result = bet::g_bill; g_showResult = g_result.result ? 8.f : 0.f; }
     if (g_on) {
@@ -136,24 +146,12 @@ void step(float dt) {
             static const char* const n[] = {"?", "open", "solids", "stripes"}; static const char* const w[] = {"?", "you", "opponent"}; g_groupSaid = q.group; g_turnSaid = q.turn;
             core::log("match: you %s, turn %s (%s; worked out: %s, %s), balls %04x", n[q.group + 1], w[q.turn + 1], script ? "read" : "worked out", n[g_groupR + 1], w[g_turnR + 1], balls);
         }
-        if (bet::g_asking && on(BET) && bet::g_stake && !bet::g_settling && !g_rolling) { q.kind = card::BET; q.times = get(BET_TIMES); q.stake = bet::g_stake; q.worth = q.stake + bet::offer(); q.dpad = on(BET_DPAD); }
     }
-    if ((g_showResult -= dt) > 0 && (g_result.bigger || on(BET)) && on(RESULT) && q.kind != card::BET) { q = {}; q.kind = g_result.bigger ? card::RESULT : card::SHORT; q.won = g_result.result == 2; q.stake = g_result.stake; q.extra = g_result.extra; }
+    if ((g_showResult -= dt) > 0 && on(RESULT)) { q = {}; q.kind = card::RESULT; q.won = g_result.result == 2; q.worth = g_result.total; }
     card::show(q);
 }
-void buttons() {  // with the card on the screen, left and right change the bet and A confirms it. The game still gets the buttons
-    static ULONGLONG last = 0; const ULONGLONG now = GetTickCount64(); const bool stopped = now - last > 400; last = now;  // the game was paused: the A that closed the menu does not count
-    core::Pad c;
-    if (stopped || !g_on || !bet::g_asking || !on(BET) || now - card::g_seen > 500 || shared_menu::g_open || !core::gameInFront() || core::viseMenuOpen() || table::withCue() != g_table || !core::readPad(c)) { g_buttons = 0xFFFF; return; }
-    const WORD fresh = c.buttons & ~g_buttons; g_buttons = c.buttons;
-    if (c.buttons == core::A && fresh & core::A) { if (bet::confirm()) g_step = 1; return; }
-    if (!on(BET_DPAD)) return;
-    const int d = c.buttons == core::LEFT && fresh & core::LEFT ? -1 : c.buttons == core::RIGHT && fresh & core::RIGHT ? 1 : 0;
-    if (d) { settings::set(BET_TIMES, get(BET_TIMES) + d); g_step = 1; }
-}
 void frame(float dt) {
-    buttons();
-    if (g_on && !g_match && g_refusals < 3) { if (g_rest > 0) g_rest -= dt; else search(table::onTable(g_table)); }
+    if ((g_on || g_waiting) && !g_match && g_refusals < 3) { if (g_rest > 0) g_rest -= dt; else search(g_on ? table::onTable(g_table) : g_full); }
     if ((g_step += dt) < .1f) return;
     const float t = std::min(g_step, .5f); g_step = 0; step(t);
 }

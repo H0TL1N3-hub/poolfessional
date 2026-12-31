@@ -15,7 +15,7 @@ void frame(double dt) {
     shared_menu::tick(dt);
     if (g_phase != 1 || !core::findPlayer()) { core::g_refused = false; return; }
     core::g_refused = false;
-    table::tick(); bet::tick(dt); match::tick(dt); camera::tick(dt);
+    table::tick(dt); bet::tick(dt); match::tick(dt); camera::tick(dt);
 }
 bool frameSafely(double dt) { __try { frame(dt); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
 void VISE_CALL onTick(void*, double dt) {

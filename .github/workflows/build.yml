@@ -27,4 +27,7 @@ jobs:
           path: |
             Poolfessional.asi
             Poolfessional.ini
+            LICENSE
+            THIRD_PARTY.md
+            licenses/
           if-no-files-found: error

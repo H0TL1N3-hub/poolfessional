@@ -1,5 +1,6 @@
 #include <winver.h>
 #include "name.h"
+#include "shared_menu.rc"
 101 10 "..\\assets\\BarlowCondensed-Bold.ttf"
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION MOD_VERSION_NUMBERS

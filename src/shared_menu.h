@@ -1,6 +1,6 @@
 // One MODS page in the Start menu for every mod that includes this file. The mods find each other when the game starts; one of them puts the entry
-// in the Start menu and draws the page, the others only hand over their settings. Needs vise.h, user32.lib and gdi32.lib, and nothing else.
-// Include it in one .cpp of each plugin. How to use it: docs/shared-menu.md. MIT licence, see LICENSE.
+// in the Start menu and draws the page, the others only hand over their settings. Needs vise.h, user32.lib and gdi32.lib, and
+// shared_menu.rc in the resources of the plugin, for its fonts. Include it in one .cpp of each plugin. How to use it: docs/shared-menu.md. MIT licence, see LICENSE.
 #pragma once
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,7 +25,7 @@
 // ================================================================================================================================
 extern "C" {
 enum { HM_TOGGLE = 0, HM_SLIDER = 1, HM_LIST = 2 };  // hm_item_v1::kind. A toggle goes from 0 to 1; a list goes round from hi to lo
-enum { HM_BUSY = 1 };                                // hm_section_v1::state: another mod controls this, changes have no effect
+enum { HM_BUSY = 1, HM_LOCKED = 2 };                 // hm_section_v1::state: another mod controls this, changes have no effect; cannot be changed for now, "help" says why
 struct hm_item_v1 {
     uint32_t size, kind;
     int32_t lo, hi, step, def;
@@ -60,7 +61,7 @@ struct hm_registry_v1 {                              // one per process, in memo
 };
 }  // extern "C"
 #ifndef SHARED_MENU_RENDERER
-#define SHARED_MENU_RENDERER 1                       // raise it when the page gets better: the newest one is the one that draws
+#define SHARED_MENU_RENDERER 2                       // raise it when the page gets better: the newest one is the one that draws
 #endif
 
 namespace shared_menu {
@@ -227,8 +228,8 @@ inline bool callText(const hm_section_v1& s, int i, int v, const char* l, wchar_
 // The page
 // ================================================================================================================================
 struct Row {
-    int item, kind, lo, hi, step, def, value; bool busy; std::wstring name, help, group, shown, shownDefault;
-    bool operator==(const Row& o) const { return item == o.item && kind == o.kind && lo == o.lo && hi == o.hi && def == o.def && value == o.value && busy == o.busy && name == o.name && help == o.help && group == o.group && shown == o.shown && shownDefault == o.shownDefault; }
+    int item, kind, lo, hi, step, def, value; bool busy, locked; std::wstring name, help, group, shown, shownDefault;
+    bool operator==(const Row& o) const { return item == o.item && kind == o.kind && lo == o.lo && hi == o.hi && def == o.def && value == o.value && busy == o.busy && locked == o.locked && name == o.name && help == o.help && group == o.group && shown == o.shown && shownDefault == o.shownDefault; }
 };
 struct Tab { uint64_t token; std::string id; std::wstring title; bool operator==(const Tab& o) const { return token == o.token && title == o.title; } };
 struct View {
@@ -246,6 +247,10 @@ template <class F> void withSection(uint64_t token, F f) {
         if (pin.good && readSection(s.section, c)) f(c);
         return;
     }
+}
+inline std::wstring unit(const std::wstring& name) {  // "Length (cm)" is measured in " cm", and "Width (%)" in "%"
+    const size_t a = name.find_last_of(L"(（"), n = name.size();
+    return a == name.npos || (name.back() != L')' && name.back() != L'）') || n - a > 5 ? L"" : (name[a + 1] == L'%' ? L"" : L" ") + name.substr(a + 1, n - a - 2);
 }
 inline View look() {  // asks every mod what it has now
     View v; v.language = language(); const char* const l = kCodes[v.language]; wchar_t a[900], b[900], c[900];
@@ -266,9 +271,9 @@ inline View look() {  // asks every mod what it has now
         for (int i = 0; i < n; ++i) {
             hm_item_v1 o; int val = 0; uint32_t state = 0;
             if (!callItem(s, i, l, o, a, b, c) || !callGet(s, i, val, state)) continue;
-            Row r{i, int(o.kind), o.kind == HM_TOGGLE ? 0 : o.lo, o.kind == HM_TOGGLE ? 1 : o.hi, std::max(1, int(o.step)), o.def, val, (state & HM_BUSY) != 0, a, b, c};
+            Row r{i, int(o.kind), o.kind == HM_TOGGLE ? 0 : o.lo, o.kind == HM_TOGGLE ? 1 : o.hi, std::max(1, int(o.step)), o.def, val, (state & HM_BUSY) != 0, (state & HM_LOCKED) != 0, a, b, c};
             const auto show = [&](int x) { return r.kind == HM_TOGGLE ? std::wstring(kCommon[v.language][x ? YES : NO]) : callText(s, i, x, l, a) ? std::wstring(a) : std::to_wstring(x); };
-            r.shown = show(val); r.shownDefault = show(r.def); v.rows.push_back(std::move(r));
+            r.shown = show(val); r.shownDefault = show(r.def) + (r.kind == HM_SLIDER ? unit(r.name) : L""); v.rows.push_back(std::move(r));
         }
     });
     if (v.rows.empty()) return v;
@@ -276,20 +281,27 @@ inline View look() {  // asks every mod what it has now
     return v;
 }
 inline void change(const Row& r, int v) {
-    if (v == r.value) return;
+    if (v == r.value || r.locked) return;
     withSection(g_view.tabs[g_view.tab].token, [&](const hm_section_v1& s) { callSet(s, r.item, v); });
 }
 
-// ---- text, through GDI: every script shows up whatever language the game runs in ----
-enum Style { TITLE, GROUP, BODY, FOOT, BUTTON, STYLES };
-enum Face { LATIN, JAPANESE, KOREAN, SIMPLIFIED, TRADITIONAL, FACES };  // the same character is drawn differently in each Asian language
-inline int faceOf(const std::wstring& s, int language) {
-    if (std::none_of(s.begin(), s.end(), [](wchar_t c) { return c >= 0x2E80 || (c >= 0x1100 && c < 0x1200); })) return LATIN;
-    return language == JA ? JAPANESE : language == KO ? KOREAN : language == ZH_TW ? TRADITIONAL : SIMPLIFIED;
+// ---- text, through GDI: the two fonts in shared_menu.rc, and the ones of Windows for the letters they do not have ----
+enum Style { TITLE, TAB, GROUP, SHOULDER, BUTTON, FOOT, BODY, STYLES };
+enum Face { OURS, WINDOWS, JAPANESE, KOREAN, SIMPLIFIED, TRADITIONAL, FACES };  // the same character is drawn differently in each Asian language
+inline bool wide(wchar_t c) { return c >= 0x2E80 || (c >= 0x1100 && c < 0x1200); }
+inline std::wstring capitals(std::wstring t) {
+    for (size_t i; (i = t.find(L'\xDF')) != t.npos;) t.replace(i, 1, L"SS");
+    CharUpperBuffW(t.data(), DWORD(t.size())); return t;
 }
-struct Pen {  // draws one string as a coverage mask
-    HDC dc = nullptr; HBITMAP bmp = nullptr; HGDIOBJ old = nullptr; uint32_t* px = nullptr; HFONT fonts[STYLES][FACES] = {}; int language = 0;
-    static constexpr int W = 1280, H = 460;
+struct Word { int w = 0, h = 0, up = 0; float width = 0; std::vector<uint8_t> px; };  // one line of text as a coverage mask, "up" rows above its middle
+struct Pen {
+    static constexpr int Q = 4, W = 5120, H = 384, BASE = 288, PAD = 3;  // drawn four times larger and brought down: smooth, and spaced as designed
+    HDC dc = nullptr; HBITMAP bmp = nullptr; HGDIOBJ old = nullptr; uint32_t* px = nullptr; HFONT fonts[STYLES][FACES] = {}; HANDLE ours[2] = {}; int language = 0;
+    std::map<std::pair<int, std::wstring>, Word> words;  // while the page is open, each text is drawn once
+    static int size(Style s, Face f) {
+        static const int points[STYLES] = {54, 34, 46, 22, 26, 38, 35}, title[FACES] = {100, 99, 92, 90, 88, 88}, body[FACES] = {100, 100, 98, 95, 94, 94};
+        return points[s] * (s == BODY ? body : title)[f] * Q / 100;
+    }
     bool open() {
         if (dc) return px != nullptr;
         dc = CreateCompatibleDC(nullptr);
@@ -298,7 +310,10 @@ struct Pen {  // draws one string as a coverage mask
         void* p = nullptr; bmp = CreateDIBSection(dc, &b, DIB_RGB_COLORS, &p, nullptr, 0);
         if (!bmp) return false;
         px = static_cast<uint32_t*>(p); old = SelectObject(dc, bmp);
-        SetBkMode(dc, TRANSPARENT); SetTextColor(dc, RGB(255, 255, 255));
+        SetBkMode(dc, TRANSPARENT); SetTextColor(dc, RGB(255, 255, 255)); SetTextAlign(dc, TA_LEFT | TA_BASELINE);
+        HMODULE self = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&g_me), &self);
+        for (int i = 0; i < 2; ++i) if (const HRSRC r = FindResourceW(self, i ? L"SHARED_MENU_TEXT" : L"SHARED_MENU_TITLE", MAKEINTRESOURCEW(10))) { DWORD n = 0; ours[i] = AddFontMemResourceEx(LockResource(LoadResource(self, r)), SizeofResource(self, r), nullptr, &n); }
         return true;
     }
     void close() {
@@ -306,171 +321,274 @@ struct Pen {  // draws one string as a coverage mask
         if (old) SelectObject(dc, old);
         SelectObject(dc, GetStockObject(SYSTEM_FONT));
         for (auto& s : fonts) for (auto& f : s) { if (f) DeleteObject(f); f = nullptr; }
+        for (auto& o : ours) { if (o) RemoveFontMemResourceEx(o); o = nullptr; }
         if (bmp) DeleteObject(bmp);
-        DeleteDC(dc); dc = nullptr; bmp = nullptr; old = nullptr; px = nullptr;
+        DeleteDC(dc); dc = nullptr; bmp = nullptr; old = nullptr; px = nullptr; words.clear();
     }
-    void font(Style s, const std::wstring& t) {
-        static const int size[STYLES] = {66, 38, 34, 28, 26}, weight[STYLES] = {700, 700, 600, 700, 700};
-        static const wchar_t* const face[FACES] = {L"Segoe UI", L"Yu Gothic UI", L"Malgun Gothic", L"Microsoft YaHei UI", L"Microsoft JhengHei UI"};
-        const int k = faceOf(t, language); HFONT& f = fonts[s][k];
-        if (!f) f = CreateFontW(-size[s], 0, 0, 0, weight[s], 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, face[k]);
-        SelectObject(dc, f);
+    void select(Style s, Face f) {
+        static const wchar_t* const title[FACES] = {L"HM Menu Title", L"Bahnschrift Condensed", L"Yu Gothic UI", L"Malgun Gothic", L"Microsoft YaHei UI", L"Microsoft JhengHei UI"};
+        static const wchar_t* const body[FACES] = {L"HM Menu Text", L"Segoe UI", L"Yu Gothic UI", L"Malgun Gothic", L"Microsoft YaHei UI", L"Microsoft JhengHei UI"};
+        HFONT& h = fonts[s][f];
+        if (!h) h = CreateFontW(-size(s, f), 0, 0, 0, s != BODY && f != OURS ? 700 : 400, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, (s == BODY ? body : title)[f]);
+        SelectObject(dc, h);
     }
-    UINT wrapping() const { return DT_WORDBREAK | (language == KO ? DT_NOFULLWIDTHCHARBREAK : 0); }  // Korean lines break between words
-    SIZE measure(Style s, const std::wstring& t, int wrap = 0) {
-        font(s, t); RECT r{0, 0, wrap ? wrap : W, H};
-        DrawTextW(dc, t.c_str(), int(t.size()), &r, DT_CALCRECT | DT_NOPREFIX | (wrap ? wrapping() : DT_SINGLELINE));
-        return {r.right, r.bottom};
+    Face face(Style s, const std::wstring& t) {  // one font for the whole text
+        if (ours[s == BODY]) {
+            std::vector<WORD> g(t.size() + 1); select(s, OURS);
+            GetGlyphIndicesW(dc, t.c_str(), int(t.size()), g.data(), GGI_MARK_NONEXISTING_GLYPHS);
+            if (std::find(g.begin(), g.end(), WORD(0xFFFF)) == g.end()) return OURS;
+        }
+        if (std::none_of(t.begin(), t.end(), wide)) return WINDOWS;
+        return language == JA ? JAPANESE : language == KO ? KOREAN : language == ZH_TW ? TRADITIONAL : SIMPLIFIED;
     }
-    SIZE draw(Style s, const std::wstring& t, UINT flags, int width) {  // left in px, at (0, 0)
-        font(s, t); memset(px, 0, size_t(W) * H * 4);
-        RECT r{0, 0, width, H}; DrawTextW(dc, t.c_str(), int(t.size()), &r, DT_NOPREFIX | flags); GdiFlush();
-        return {std::min(width, W), H};
-    }};
+    const Word& word(Style s, Face f, const std::wstring& t) {
+        if (words.size() > 600) words.clear();
+        Word& o = words[{s * FACES + f, t}];
+        if (o.h) return o;
+        select(s, f); SIZE m{}; GetTextExtentPoint32W(dc, t.c_str(), int(t.size()), &m);
+        const int em = size(s, f) / Q, up = em * 6 / 5, down = em * 2 / 5;
+        o.width = float(m.cx) / Q; o.w = std::min(int(m.cx) / Q + 2 * PAD + 1, W / Q); o.h = up + down;
+        o.up = up - int(std::lround(em * (s == BODY && f <= WINDOWS ? .35f : f <= WINDOWS ? .4f : .38f)));  // the middle of a line is above its base
+        uint32_t* const top = px + size_t(BASE - up * Q) * W;
+        for (int y = 0; y < o.h * Q; ++y) memset(top + size_t(y) * W, 0, size_t(o.w) * Q * 4);
+        TextOutW(dc, PAD * Q, BASE, t.c_str(), int(t.size())); GdiFlush();
+        o.px.resize(size_t(o.w) * o.h);
+        for (int y = 0; y < o.h; ++y) for (int x = 0; x < o.w; ++x) {
+            int n = 0; for (int j = 0; j < Q; ++j) for (int i = 0; i < Q; ++i) n += top[size_t(y * Q + j) * W + x * Q + i] >> 8 & 255;
+            o.px[size_t(y) * o.w + x] = uint8_t(n / (Q * Q));
+        }
+        return o;
+    }
+    int fits(Style s, Face f, const std::wstring& t, float limit) { select(s, f); int n = 0; SIZE m; GetTextExtentExPointW(dc, t.c_str(), int(t.size()), int(limit * Q), &n, nullptr, &m); return n; }
+    std::wstring cut(Style s, Face f, const std::wstring& t, float limit) { const int n = fits(s, f, t, limit); return n >= int(t.size()) ? t : t.substr(0, std::max(0, fits(s, f, t, limit - size(s, f) / Q))) + L"\x2026"; }
+    std::vector<std::wstring> lines(Style s, Face f, std::wstring t, float limit) {
+        const auto mayBreak = [&](size_t i) {  // before letter i. Korean breaks between words; Japanese and Chinese anywhere, but not before a full stop
+            if (t[i] == L' ' || t[i - 1] == L' ') return true;
+            return f != KOREAN && (wide(t[i]) || wide(t[i - 1])) && !wcschr(L"、。，．：；！？）」』】》〉”’ーっゃゅょッャュョ,.:;!?)%", t[i]) && !wcschr(L"（「『【《〈“‘(", t[i - 1]);
+        };
+        std::vector<std::wstring> r;
+        while (!t.empty()) {
+            const size_t end = std::min(t.find(L'\n'), t.size()); size_t n = std::min(end, size_t(std::max(1, fits(s, f, t, limit)))), k = n;
+            if (n < end) { while (k > 0 && !mayBreak(k)) --k; if (k) n = k; }
+            std::wstring one = t.substr(0, n); while (!one.empty() && one.back() == L' ') one.pop_back();
+            r.push_back(one); while (n < t.size() && t[n] == L' ') ++n;
+            t.erase(0, n < t.size() && t[n] == L'\n' ? n + 1 : n);
+        }
+        return r;
+    }
+};
 inline Pen g_pen;
 
-// ---- shapes: everything is measured on a 1440 line screen ----
+// ---- shapes: everything is measured on a screen of 3440 x 1440 ----
 using Color = const uint8_t[3];
-inline Color WHITE = {248, 248, 250}, PINK = {255, 139, 177}, DARK = {30, 28, 42}, LIGHT = {228, 222, 234}, SNOW = {249, 249, 249}, LILAC = {190, 176, 198}, AMBER = {255, 205, 120};
+inline Color WHITE = {248, 248, 250}, PINK = {255, 139, 177}, DARK = {30, 28, 42}, LIGHT = {228, 222, 234}, SNOW = {249, 249, 249}, PLAIN = {255, 255, 255}, LILAC = {190, 176, 198}, AMBER = {255, 205, 120}, FADED = {138, 132, 148}, FADED_ON = {82, 78, 94};  // a locked setting, and the same with the light bar behind it
 inline void blendPixel(uint8_t* p, const uint8_t* c, int a) {
     const int back = p[3] * (255 - a) / 255, t = a + back;
     if (!t) return;
     for (int k = 0; k < 3; ++k) p[k] = uint8_t((c[k] * a + p[k] * back) / t);
     p[3] = uint8_t(t);
 }
-struct Sheet {  // one transparent image
-    int w, h; std::vector<uint8_t> px;
-    Sheet(int width, int height) : w(width), h(height) {}
+struct Sheet {  // one transparent image, and its place on the screen
+    int x0, y0, w, h; std::vector<uint8_t> px;
+    Sheet(int x, int y, int width, int height) : x0(x), y0(y), w(width), h(height) {}
     void clear() { px.assign(size_t(w) * h * 4, 0); }
-    void dot(int x, int y, Color& c, int a) { if (a > 0 && x >= 0 && y >= 0 && x < w && y < h) blendPixel(&px[(size_t(y) * w + x) * 4], c, std::min(a, 255)); }
-    template <class F> void shape(float x0, float y0, float x1, float y1, Color& c, int a, F inside) {
-        for (int y = int(std::floor(y0)); y < std::ceil(y1); ++y) for (int x = int(std::floor(x0)); x < std::ceil(x1); ++x) {
-            int n = 0; for (int k = 0; k < 16; ++k) n += inside(x + (k % 4 + .5f) / 4, y + (k / 4 + .5f) / 4);
+    void dot(int x, int y, Color& c, int a) { x -= x0; y -= y0; if (a > 0 && x >= 0 && y >= 0 && x < w && y < h) blendPixel(&px[(size_t(y) * w + x) * 4], c, std::min(a, 255)); }
+    struct Never { bool operator()(float, float) const { return false; } };
+    template <class F, class G = Never> void shape(float xa, float ya, float xb, float yb, Color& c, int a, F inside, G hole = {}) {  // both without dents: only the edges need samples
+        for (int y = int(std::floor(ya)); y < std::ceil(yb); ++y) for (int x = int(std::floor(xa)); x < std::ceil(xb); ++x) {
+            const float u = float(x), v = float(y); const int h = hole(u, v) + hole(u + 1, v) + hole(u, v + 1) + hole(u + 1, v + 1);
+            if (h == 4) continue;
+            int n = !h && inside(u, v) && inside(u + 1, v) && inside(u, v + 1) && inside(u + 1, v + 1) ? 16 : 0;
+            if (!n) for (int k = 0; k < 16; ++k) { const float p = u + (k % 4 + .5f) / 4, q = v + (k / 4 + .5f) / 4; n += inside(p, q) && !hole(p, q); }
             if (n) dot(x, y, c, a * n / 16);
         }
     }
-    void box(float x0, float y0, float x1, float y1, float r, Color& c, int a = 255) {
-        shape(x0, y0, x1, y1, c, a, [=](float x, float y) { const float dx = std::max({x0 + r - x, x - x1 + r, 0.f}), dy = std::max({y0 + r - y, y - y1 + r, 0.f}); return x >= x0 && x <= x1 && y >= y0 && y <= y1 && dx * dx + dy * dy <= r * r; });
+    static bool in(float x, float y, float xa, float ya, float xb, float yb, float r) {  // a box with round corners
+        const float dx = std::max({xa + r - x, x - xb + r, 0.f}), dy = std::max({ya + r - y, y - yb + r, 0.f}); return x >= xa && x <= xb && y >= ya && y <= yb && dx * dx + dy * dy <= r * r;
     }
-    void framed(float x0, float y0, float x1, float y1, float r, Color& in, Color& out) { box(x0, y0, x1, y1, r, out); box(x0 + 2, y0 + 2, x1 - 2, y1 - 2, std::max(0.f, r - 2), in); }
+    void box(float xa, float ya, float xb, float yb, float r, Color& c, int a = 255) { shape(xa, ya, xb, yb, c, a, [=](float x, float y) { return in(x, y, xa, ya, xb, yb, r); }); }
+    void ring(float xa, float ya, float xb, float yb, float r, float g, Color& c, int a = 255) { shape(xa, ya, xb, yb, c, a, [=](float x, float y) { return in(x, y, xa, ya, xb, yb, r); }, [=](float x, float y) { return in(x, y, xa + g, ya + g, xb - g, yb - g, std::max(0.f, r - g)); }); }
+    void framed(float xa, float ya, float xb, float yb, float r, Color& inner, int a, Color& outer) { ring(xa, ya, xb, yb, r, 2, outer); box(xa + 2, ya + 2, xb - 2, yb - 2, std::max(0.f, r - 2), inner, a); }
     void arrow(float tip, float y, float len, float half, Color& c) {
         const float t = tip - len; shape(std::min(tip, t), y - half, std::max(tip, t), y + half, c, 255, [=](float px_, float py) { const float k = (px_ - t) / len; return k >= 0 && k <= 1 && std::fabs(py - y) <= half * (1 - k); });
     }
-    // align: 0 = starts at x, 1 = centred on x, 2 = ends at x. y is the middle of a line, or the top when it wraps. Returns the height.
-    int text(Style s, const std::wstring& t, float x, int y, int align, Color& c, int limit = 1200, bool wrap = false) {
-        const SIZE m = g_pen.measure(s, t, wrap ? limit : 0);
-        const int tw = std::min<int>(wrap ? limit : m.cx + 2, std::min(limit, Pen::W)), th = std::min<int>(m.cy, Pen::H);
-        g_pen.draw(s, t, wrap ? g_pen.wrapping() : DT_SINGLELINE | DT_END_ELLIPSIS, tw);
-        const int left = int(std::lround(x - (align == 1 ? tw / 2.f : align == 2 ? tw : 0)));
-        const int top = wrap ? y : y - th / 2;
-        for (int j = 0; j < th; ++j) for (int i = 0; i < tw; ++i)
-            if (const int a = g_pen.px[j * Pen::W + i] >> 8 & 255; a && left + i >= 0 && left + i < w && top + j >= 0 && top + j < h) blendPixel(&px[(size_t(top + j) * w + left + i) * 4], c, a);
-        return th;
+    // align: 0 = starts at x, 1 = centred on x, 2 = ends at x. y is the middle of the line. Returns the width.
+    float line(Style s, Face f, const std::wstring& t, float x, int y, int align, Color& c) {
+        const Word& m = g_pen.word(s, f, t);
+        const int left = int(std::lround(x - (align ? m.width / (align == 1 ? 2 : 1) : 0))) - Pen::PAD, top = y - m.up;
+        for (int j = 0; j < m.h; ++j) for (int i = 0; i < m.w; ++i) if (const int a = m.px[size_t(j) * m.w + i]) dot(left + i, top + j, c, a);
+        return m.width;
     }
-    int width(Style s, const std::wstring& t) { return g_pen.measure(s, t).cx; }
+    float text(Style s, const std::wstring& t, float x, int y, int align, Color& c, float limit = 1200) { const Face f = g_pen.face(s, t); return line(s, f, g_pen.cut(s, f, t, limit), x, y, align, c); }
+    int paragraph(Style s, const std::wstring& t, float x, int y, Color& c, float limit, int height) { const Face f = g_pen.face(s, t); for (const auto& l : g_pen.lines(s, f, t, limit)) { line(s, f, l, x, y, 0, c); y += height; } return y; }
+    static float width(Style s, const std::wstring& t) { return g_pen.word(s, g_pen.face(s, t), t).width; }
 };
-constexpr int LEFT_X = 36, LEFT_Y = 40, RIGHT_X = 1000, RIGHT_Y = 236, FOOT_X = 960, FOOT_Y = 1350;  // RIGHT_X and FOOT_X: from the right edge
-constexpr float NARROWEST = 2300;                                                                       // both columns fit from this width on
-constexpr int LIST_Y = 194, LIST_H = 780, ROW_H = 91, HEAD_H = 84, GAP = 36;                            // the list inside the left sheet
-inline Sheet g_left(1264, 1020), g_right(960, 640), g_foot(920, 64), g_list(1264, LIST_H);
-inline float g_scroll = 0;
+constexpr float NARROWEST = 2300;                              // both columns fit from this width on
+constexpr int LIST_TOP = 236, LIST_END = 1000, LIST_GONE = 1110;  // the chosen row stays above LIST_END; below it the list fades out
+inline Sheet g_left(36, 40, 1264, 1160), g_right(2440, 236, 960, 780), g_foot(2400, 1354, 1000, 58);
+inline int g_scroll = 0;
 
 inline void drawRow(Sheet& t, const Row& it, int y, bool on) {
-    const int v = it.value, m = y + 45; const float f = float(m); Color& c = on ? DARK : LIGHT;
-    if (on) for (int x = 8; x < 1256; ++x) { const float k = std::clamp(((x - 8) / 1248.f - .5f) / .45f, 0.f, 1.f); for (int j = 0; j < 90; ++j) t.dot(x, y + j, SNOW, int(255 - 150 * k)); }
-    else for (int x = 8; x < 1204; ++x) for (int j = 89; j < 91; ++j) t.dot(x, y + j, WHITE, int(60 * (1 - (x - 8) / 1200.f)));
-    float end = 830;
+    const int v = it.value, m = y + 45; const float f = float(m); Color* const colors[] = {&LIGHT, &DARK, &FADED, &FADED_ON}; Color& c = *colors[it.locked * 2 + on];
+    if (on) {
+        for (int x = 43; x < 1291; ++x) { const float k = std::clamp(((x - 43) / 1248.f - .5f) / .45f, 0.f, 1.f); for (int j = 0; j < 90; ++j) t.dot(x, y + j, SNOW, int(255 - 150 * k)); }
+        t.ring(43, float(y), 1291, float(y + 90), 0, 1, PLAIN, 90);
+    } else for (int x = 43; x < 1240; ++x) for (int j = 89; j < 91; ++j) t.dot(x, y + j, PLAIN, int(60 * (1 - (x - 43) / 1200.f)));
+    float end = 870;
     if (it.kind == HM_TOGGLE) {
-        t.text(BODY, it.shown, 1092, m, 2, c);
-        t.framed(1130, f - 20, 1212, f + 20, 20, v ? PINK : LILAC, DARK);
-        const float q = v ? 1191.f : 1151.f; t.framed(q - 14, f - 14, q + 14, f + 14, 14, WHITE, DARK); end = 960;
+        t.text(BODY, it.shown, 1128, m, 2, c); end = 1000;
+        t.framed(1166, f - 20, 1247, f + 20, 20, v ? PINK : PLAIN, v ? 255 : 60, on || v ? DARK : LIGHT);
+        const float q = v ? 1226.f : 1187.f; t.framed(q - 14, f - 14, q + 14, f + 14, 14, WHITE, 255, DARK);
     } else if (it.kind == HM_SLIDER) {
-        const float q = 858 + 241 * std::clamp(float(v - it.lo) / std::max(1, it.hi - it.lo), 0.f, 1.f);
-        t.framed(858, f - 8, 1099, f + 8, 0, LILAC, DARK);
-        if (q > 861) t.framed(858, f - 8, q, f + 8, 0, PINK, DARK);
-        t.framed(q - 4, f - 13, q + 4, f + 13, 0, PINK, DARK);
-        t.text(BODY, it.shown, 1168, m, 1, c);
+        const float q = 894 + 241 * std::clamp(float(v - it.lo) / std::max(1, it.hi - it.lo), 0.f, 1.f);
+        t.framed(894, f - 8, 1135, f + 8, 0, PLAIN, 90, DARK);
+        if (q > 897) t.framed(894, f - 8, q, f + 8, 0, PINK, 255, DARK);
+        t.framed(q - 4, f - 13, q + 4, f + 13, 0, PINK, 255, DARK);
+        t.text(BODY, it.shown, 1207, m, 1, c);
     } else {
-        const int w = std::min(t.width(BODY, it.shown), 520);
-        t.text(BODY, it.shown, 1180, m, 2, c, 522); t.arrow(1212, f, 12, 10, c); t.arrow(1180.f - w - 32, f, -12, 10, c);
-        end = 1180.f - w - 60;
+        const float w = t.text(BODY, it.shown, 1216, m, 2, c, 520);
+        if (!it.locked) { t.arrow(1247, f, 12, 10, c); t.arrow(1216 - w - 31, f, -12, 10, c); } end = 1216 - w - 50;
     }
-    t.text(BODY, it.name, 30, m, 0, c, int(end) - 30);
+    t.text(BODY, it.name, 66, m, 0, c, end - 66);
 }
-inline void drawTabs(const View& v) {  // slanted, like the ones of the game; the one on screen is white
-    enum { Y = 100, H = 52 }; const int n = int(v.tabs.size()); std::vector<int> w; for (const auto& t : v.tabs) w.push_back(std::min(g_left.width(FOOT, t.title), 700) + 52);
-    const bool several = n > 1; const float room = several ? 1080.f : 1240.f;
-    int first = 0, last = n; const auto total = [&] { float s = 0; for (int i = first; i < last; ++i) s += w[i] + 6.f; return s; };
-    while (last - first > 1 && total() > room) { if (last - 1 > v.tab) --last; else ++first; }
-    const auto button = [](float x, const wchar_t* t) { g_left.box(x, Y + 9.f, x + 64, Y + H - 9.f, 10, WHITE); g_left.text(BUTTON, t, x + 32, Y + H / 2, 1, DARK); };
-    float x = 8; if (several) { button(x, L"LB"); x += 84; }
+inline void drawTabs(Sheet& t, const View& v) {  // slanted, like the ones of the game; the one on screen is white
+    const int n = int(v.tabs.size()); const bool several = n > 1; std::vector<std::wstring> names; std::vector<float> w;
+    for (const auto& b : v.tabs) { names.push_back(capitals(b.title)); w.push_back(std::min(t.width(TAB, names.back()), 640.f) + 46); }
+    int first = 0, last = n; const auto total = [&] { float s = 0; for (int i = first; i < last; ++i) s += w[i] + 1; return s; };
+    while (last - first > 1 && total() > (several ? 1110 : 1240)) { if (last - 1 > v.tab) --last; else ++first; }
+    const auto shoulder = [&](float x, const wchar_t* b) { t.framed(x, 114, x + 42, 138, 8, WHITE, 255, DARK); t.text(SHOULDER, b, x + 21, 126, 1, DARK); };
+    float x = 44; if (several) { shoulder(x, L"LB"); x = 108; }
     for (int i = first; i < last; ++i) {
-        const float a = x, b = x + w[i]; const bool on = i == v.tab;
-        g_left.shape(a, float(Y), b + 10, float(Y + H), WHITE, on ? 250 : 46, [=](float px_, float py) { const float k = 10 * (float(Y + H) - py) / float(H); return px_ >= a + k && px_ <= b + k - 5; });
-        g_left.text(FOOT, v.tabs[i].title, (a + b) / 2 + 2, Y + H / 2, 1, on ? DARK : WHITE, w[i] - 40); x = b + 6;
+        const float a = x + (i > first ? 8 : 0), b = x + w[i], c = b - (i < last - 1 ? 7 : 0), d = x; const bool on = i == v.tab;
+        const auto in = [=](float px_, float py, float g) { const float k = (py - 103) / 45; return py >= 103 + g && py <= 148 - g && px_ >= a + (d - a) * k + g && px_ <= b + (c - b) * k - g; };
+        t.shape(x, 103, b, 148, on ? SNOW : PLAIN, on ? 255 : 30, [=](float px_, float py) { return in(px_, py, 0); });
+        if (!on) t.shape(x, 103, b, 148, PLAIN, 60, [=](float px_, float py) { return in(px_, py, 0); }, [=](float px_, float py) { return in(px_, py, 1); });
+        t.text(TAB, names[i], x + w[i] / 2, 126, 1, on ? DARK : WHITE, 640); x = b + 1;
     }
-    if (several) button(x + 16, L"RB");
+    if (several) shoulder(x + 20, L"RB");
 }
-inline void drawSheets(const View& v) {
-    g_pen.language = v.language;
-    g_left.clear(); g_right.clear(); g_foot.clear(); g_list.clear();
-    g_left.text(TITLE, L"MODS", 8, 44, 0, WHITE);
+inline void drawLeft(Sheet& t, const View& v) {
+    t.clear();
     // With one mod and no headings its name is the heading; otherwise the names are tabs.
     const bool headings = std::any_of(v.rows.begin(), v.rows.end(), [](const Row& r) { return !r.group.empty(); }), tabs = v.tabs.size() > 1 || headings;
-    if (tabs) drawTabs(v);
-    struct Place { int y; const std::wstring* head; }; std::vector<Place> at; int y = 0;
+    struct Place { int top, y; const std::wstring* head; }; std::vector<Place> at; int y = LIST_TOP;
     for (size_t i = 0; i < v.rows.size(); ++i) {
         const std::wstring* h = !v.rows[i].group.empty() ? &v.rows[i].group : !i && !tabs ? &v.tabs[0].title : nullptr;
-        if (i && h) y += GAP;
-        if (h) y += HEAD_H;
-        at.push_back({y, h}); y += ROW_H;
+        if (i && h) y += 30;
+        const int top = y; if (h) y += 82;
+        at.push_back({top, y, h}); y += 91;
     }
-    const int more = std::max(0, y + 4 - LIST_H);
-    if (more) {  // the chosen row, its heading and a bit of the next one stay in sight
-        const auto& p = at[v.row]; const float top = float(p.y - (p.head ? HEAD_H : 0) - (v.row ? 60 : 0)), bottom = float(p.y + ROW_H + 60 - LIST_H);
-        g_scroll = std::clamp(std::clamp(g_scroll, std::min(bottom, top), top), 0.f, float(more));
-    } else g_scroll = 0;
-    const int s = int(g_scroll);
+    // Only as far as the chosen row needs, with its heading when it is the first one below it.
+    g_scroll = std::clamp(std::min(std::max(g_scroll, at[v.row].y + 91 - LIST_END), at[v.row].top - LIST_TOP), 0, std::max(0, y - LIST_END));
     for (size_t i = 0; i < v.rows.size(); ++i) {
-        const int py = at[i].y - s; if (py > LIST_H || py + ROW_H < 0) continue;
-        if (at[i].head) g_list.text(GROUP, *at[i].head, 8, py - HEAD_H / 2, 0, WHITE, 1240);
-        drawRow(g_list, v.rows[i], py, int(i) == v.row);
+        const int top = at[i].top - g_scroll, row = at[i].y - g_scroll;
+        if (at[i].head && top > 90 && top < LIST_GONE) t.text(GROUP, capitals(*at[i].head), 44, top + 40, 0, WHITE);
+        if (row > 80 && row < LIST_GONE) drawRow(t, v.rows[i], row, int(i) == v.row);
     }
-    for (int j = 0; j < LIST_H; ++j) {  // fades out where there is more
-        const float k = std::clamp(std::min(s > 0 ? (j + 1) / 50.f : 1.f, s < more ? (LIST_H - j) / 50.f : 1.f), 0.f, 1.f);
-        const uint8_t* from = &g_list.px[size_t(j) * g_list.w * 4]; uint8_t* to = &g_left.px[size_t(j + LIST_Y) * g_left.w * 4];
-        for (int i = 0; i < g_list.w; ++i, from += 4, to += 4) if (from[3]) { to[0] = from[0]; to[1] = from[1]; to[2] = from[2]; to[3] = uint8_t(from[3] * k); }
+    for (int j = 0; j < t.h; ++j) {  // fades out at the bottom, and at the top once it moved
+        const float k = std::clamp(float(LIST_GONE - j - t.y0) / 110, 0.f, 1.f) * (g_scroll ? std::clamp((j + t.y0 - 176) / 50.f, 0.f, 1.f) : 1);
+        if (k < 1) for (int i = 0; i < t.w; ++i) { auto& p = t.px[(size_t(j) * t.w + i) * 4 + 3]; p = uint8_t(p * k); }
     }
-    if (more) g_left.text(FOOT, std::to_wstring(v.row + 1) + L" / " + std::to_wstring(v.rows.size()), 10, LIST_Y + LIST_H + 26, 0, LIGHT);
-    const Row& it = v.rows[v.row]; const auto& c = kCommon[v.language];
-    g_right.text(GROUP, it.name, 14, 40, 0, WHITE, 930);
-    for (int x = 12; x < 940; ++x) for (int j = 78; j < 81; ++j) g_right.dot(x, j, PINK, int(255 * (1 - (x - 12) / 930.f)));
-    int ry = 112;
-    ry += g_right.text(BODY, it.help, 14, ry, 0, LIGHT, 740, true) + 26;
-    ry += g_right.text(BODY, c[DEFAULT] + it.shownDefault, 14, ry, 0, LILAC, 740, true) + 26;
-    if (it.busy) g_right.text(BODY, c[BUSY], 14, ry, 0, AMBER, 740, true);
-    float x = 906;
-    for (const auto& b : {std::pair<const wchar_t*, const wchar_t*>{c[BACK], L"B"}, {c[RESTORE], L"X"}}) {
-        g_foot.box(x - 38, 13, x, 51, 19, WHITE); g_foot.text(BUTTON, b.second, x - 19, 32, 1, DARK);
-        g_foot.text(FOOT, b.first, x - 50, 32, 2, WHITE); x -= 86 + g_foot.width(FOOT, b.first);
-    }
+    t.text(TITLE, L"MODS", 44, 62, 0, WHITE);
+    if (tabs) drawTabs(t, v);
+    const float n = t.text(BODY, std::to_wstring(v.row + 1), 46, 1173, 0, WHITE);
+    t.text(BODY, L"/  " + std::to_wstring(v.rows.size()), 46 + std::max(38.f, n + 18), 1173, 0, LILAC);
 }
-inline void drawBackground(std::vector<uint8_t>& p, int w, int h) {  // a dusk sky, made here: no picture from the game
-    p.resize(size_t(w) * h * 4);
-    static const float stops[4][4] = {{0, 26, 20, 48}, {.45f, 74, 38, 92}, {.8f, 150, 62, 104}, {1, 92, 40, 84}};
-    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
-        const float u = float(x) / w, v = float(y) / h, k = std::clamp(v * .8f + u * .2f, 0.f, 1.f);
-        int s = 0; while (s < 2 && k > stops[s + 1][0]) ++s;
-        const float q = (k - stops[s][0]) / (stops[s + 1][0] - stops[s][0]);
-        const float glow = std::max(0.f, 1 - std::hypot((u - .82f) * 1.6f, v - .78f) / .55f), shade = 1 - .35f * std::max(0.f, 1 - u * 1.6f);
-        const float add[3] = {70, 40, 24}; const int noise = int((uint32_t(x * 7349 + y * 9151) * 2654435761u) >> 30) - 1;  // hides the steps of the gradient
-        for (int c = 0; c < 3; ++c) p[(size_t(y) * w + x) * 4 + c] = uint8_t(std::clamp((stops[s][c + 1] + (stops[s + 1][c + 1] - stops[s][c + 1]) * q + add[c] * glow * glow) * shade + noise, 0.f, 255.f));
-        p[(size_t(y) * w + x) * 4 + 3] = 255;
+inline void drawRight(Sheet& t, const Row& it, const wchar_t* const* words) {
+    t.clear(); t.text(GROUP, capitals(it.name), 2455, 276, 0, WHITE, 925);
+    for (int x = 2453; x < 3380; ++x) for (int y = 315; y < 317; ++y) t.dot(x, y, PINK, int(255 * (1 - (x - 2453) / 930.f)));
+    int y = t.paragraph(BODY, it.help, 2455, 374, it.locked ? AMBER : LIGHT, 680, 52); if (y > 374) y += 26;
+    y = t.paragraph(BODY, words[DEFAULT] + it.shownDefault, 2455, y, LILAC, 680, 52) + 26;
+    if (it.busy) t.paragraph(BODY, words[BUSY], 2455, y, AMBER, 680, 52);
+}
+inline void drawFoot(Sheet& t, const wchar_t* const* words) {
+    t.clear(); float x = 3390;
+    for (const auto& b : {std::pair<const wchar_t*, const wchar_t*>{words[BACK], L"B"}, {words[RESTORE], L"X"}}) {
+        t.box(x - 38, 1364, x, 1402, 19, WHITE); t.text(BUTTON, b.second, x - 19, 1383, 1, DARK);
+        for (int k = 0; k < 9; ++k) if (k != 4) t.text(FOOT, b.first, x - 50 + k % 3 - 1, 1383 + k / 3 - 1, 2, DARK);  // a dark edge, to read over anything
+        x -= 86 + t.text(FOOT, b.first, x - 50, 1383, 2, WHITE);
     }
 }
 
-// ---- images on the graphics card: made when the page opens, given back when it closes ----
-enum { LEFT_A, LEFT_B, RIGHT, FOOTER, BACKGROUND, IMAGES };
+// ---- behind the page: a sky at dusk and palm trees, drawn here from scratch. No picture of the game is used ----
+inline void drawSky(std::vector<uint8_t>& p, int w, int h) {
+    static const float stops[5][4] = {{0, 66, 42, 80}, {.3f, 84, 53, 95}, {.56f, 106, 65, 112}, {.8f, 130, 75, 126}, {1, 146, 82, 136}};
+    p.resize(size_t(w) * h * 4);
+    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
+        const float u = float(x) / w, v = float(y) / h, k = std::clamp(.46f + .52f * u - .52f * v + .10f * std::sin(2.6f * u + 1.7f * v - .5f), 0.f, 1.f);
+        int s = 0; while (s < 3 && k > stops[s + 1][0]) ++s;
+        const float q = (k - stops[s][0]) / (stops[s + 1][0] - stops[s][0]), noise = (uint32_t(x * 7349 + y * 9151) * 2654435761u >> 24) / 256.f;  // hides the steps of the gradient
+        uint8_t* const o = &p[(size_t(y) * w + x) * 4];
+        for (int c = 0; c < 3; ++c) o[c] = uint8_t(stops[s][c + 1] + (stops[s + 1][c + 1] - stops[s][c + 1]) * q + noise);
+        o[3] = 255;
+    }
+}
+struct Palm {  // a coconut palm in silhouette: every leaf bends under its own weight, and so does each of its blades
+    struct P { float x, y; };
+    int w, h; float e; uint32_t seed; std::vector<uint16_t> bits;  // 4 x 4 samples in each pixel, so that crossing leaves join without seams
+    Palm(int width, int height, float scale, uint32_t s) : w(width), h(height), e(scale), seed(s), bits(size_t(width) * height) {}
+    float some(float a, float b) { seed = seed * 1664525u + 1013904223u; return a + (b - a) * (seed >> 8) / 16777216.f; }
+    void quad(const P (&q)[4]) {
+        float lo = 1e9f, hi = -1e9f; for (const P& p : q) { lo = std::min(lo, p.y); hi = std::max(hi, p.y); }
+        for (int j = std::max(0, int(std::ceil(lo * e * 4 - .5f))); j < h * 4 && (j + .5f) / 4 <= hi * e; ++j) {
+            const float y = (j + .5f) / 4 / e; float a = 1e9f, b = -1e9f;
+            for (int k = 0; k < 4; ++k) { const P &s = q[k], &t = q[(k + 1) & 3]; if ((s.y <= y) != (t.y <= y)) { const float x = s.x + (t.x - s.x) * (y - s.y) / (t.y - s.y); a = std::min(a, x); b = std::max(b, x); } }
+            for (int i = std::max(0, int(std::ceil(a * e * 4 - .5f))); i < w * 4 && (i + .5f) / 4 <= b * e; ++i) bits[size_t(j / 4) * w + i / 4] |= uint16_t(1 << (j % 4 * 4 + i % 4));
+        }
+    }
+    template <class F> P curve(P p, float angle, float length, int steps, float weight, float from, float to, F each) {  // weight: how much it bends down
+        P l{}, r{};
+        for (int i = 0; i <= steps; ++i) {
+            const float k = float(i) / steps, half = (from + (to - from) * k) / 2, nx = -std::sin(angle) * half, ny = std::cos(angle) * half;
+            const P a{p.x + nx, p.y + ny}, b{p.x - nx, p.y - ny};
+            if (i) quad({l, a, b, r});
+            l = a; r = b; each(p, angle, k);
+            angle += weight * std::cos(angle) / steps; p.x += std::cos(angle) * length / steps; p.y += std::sin(angle) * length / steps;
+        }
+        return p;
+    }
+    void leaf(P p, float angle, float length, float weight) {
+        const float turned = some(.62f, 1.05f);  // seen more or less from the side
+        curve(p, angle, length, 46, weight, length * .022f, 1, [&](P at, float a, float k) {
+            if (k < .13f) return;
+            const float blade = length * .27f * turned * std::pow(std::sin(3.14159f * (.12f + .80f * k)), .7f);
+            for (float side : {-1.f, 1.f}) if (some(0, 1) > .08f) curve(at, a + side * (1.05f - .65f * k + some(-.12f, .12f)), blade * some(.78f, 1.1f), 4, .8f + some(-.25f, .35f), length * .0125f, .5f, [](P, float, float) {});
+        });
+    }
+    void tree(P foot, float lean, float height, float bend, float thick, float length, int leaves) {
+        P top = foot; float a = lean; constexpr int RINGS = 60;
+        P l{}, r{};
+        for (int i = 0; i <= RINGS; ++i) {  // a trunk of uneven rings, wider at the foot
+            const float k = float(i) / RINGS, half = thick / 2 * (1.25f - .5f * k + .5f * std::exp(-9 * k)) * (1 + some(-.05f, .05f)), nx = -std::sin(a) * half, ny = std::cos(a) * half;
+            const P s{top.x + nx, top.y + ny}, t{top.x - nx, top.y - ny};
+            if (i) quad({l, s, t, r});
+            l = s; r = t;
+            if (i < RINGS) { a += bend / RINGS; top.x += std::cos(a) * height / RINGS; top.y += std::sin(a) * height / RINGS; }
+        }
+        for (int i = 0; i < 7; ++i) {  // coconuts
+            const float x = top.x + some(-1, 1) * thick, y = top.y + some(.2f, 1.3f) * thick, q = thick * some(.3f, .42f);
+            for (int k = 0; k < 8; ++k) { const float b = k * .3927f, c = b + .3927f; quad({{x + q * std::cos(b), y + q * std::sin(b)}, {x + q * std::cos(c), y + q * std::sin(c)}, {x - q * std::cos(b), y - q * std::sin(b)}, {x - q * std::cos(c), y - q * std::sin(c)}}); }
+        }
+        for (int i = 0; i < leaves; ++i) {  // all around: the old ones hang, the young ones stand up
+            const float k = (i + some(.1f, .9f)) / leaves, up = -.62f + 2.1f * k, side = i & 1 ? 1.f : -1.f;
+            leaf({top.x + side * thick * .15f, top.y}, -1.5708f + side * (1.5708f - up) + some(-.12f, .12f), length * some(.82f, 1.1f) * (1 - .22f * k * k), .85f + .75f * k + some(-.2f, .3f));
+        }
+    }
+    void put(std::vector<uint8_t>& p, Color& c, int a) const {
+        for (size_t i = 0; i < bits.size(); ++i) if (uint32_t n = bits[i]) { int k = 0; for (; n; n &= n - 1) ++k; blendPixel(&p[i * 4], c, a * k / 16); }
+    }
+};
+constexpr int PALMS_W = 1200, PALMS_H = 780;  // in the bottom right corner
+inline void drawPalms(std::vector<uint8_t>& p, int w, int h) {
+    static Color far_ = {75, 47, 88}, near_ = {66, 41, 78}; const float e = float(w) / PALMS_W;
+    p.assign(size_t(w) * h * 4, 0);
+    { Palm t(w, h, e, 11); t.tree({300, 800}, -1.50f, 370, -.16f, 24, 205, 15); t.put(p, far_, 235); }
+    { Palm t(w, h, e, 5); t.tree({1085, 800}, -1.60f, 400, .20f, 34, 270, 16); t.put(p, near_, 235); }
+    { Palm t(w, h, e, 23); t.tree({800, 800}, -1.75f, 530, .32f, 38, 330, 17); t.put(p, near_, 255); }
+}
+
+// ---- images on the graphics card: made when the page opens, given back when it closes. VISE has 16 for everybody, up to 1024 wide and high ----
+enum { LEFT_1, LEFT_2, LEFT_3, LEFT_4, RIGHT, FOOTER, SKY, PALMS, IMAGES };
 inline uint32_t g_image[IMAGES] = {};
 inline bool g_noBackground = false, g_drawn = false;
 inline int g_failures = 0;
@@ -485,20 +603,25 @@ inline void giveBack(const vise_draw_api_v1* d) {
 inline bool paint(const vise_draw_api_v1* d, bool fresh) {
     const float vw = d->viewport_width, vh = d->viewport_height, e = std::min(vh / 1440, vw / NARROWEST);
     if (!g_pen.open()) return false;
+    const int hw = g_left.w / 2, hh = g_left.h / 2;
     if (fresh || !g_drawn) {
-        g_drawn = false; drawSheets(g_view);
-        const int half = g_left.w / 2;
-        if (!send(d, LEFT_A, g_left.px.data(), half, g_left.h, g_left.w) || !send(d, LEFT_B, g_left.px.data() + half * 4, half, g_left.h, g_left.w) ||
-            !send(d, RIGHT, g_right.px.data(), g_right.w, g_right.h, g_right.w) || !send(d, FOOTER, g_foot.px.data(), g_foot.w, g_foot.h, g_foot.w)) return false;
+        g_drawn = false; g_pen.language = g_view.language; const auto* const words = kCommon[g_view.language];
+        drawLeft(g_left, g_view); drawRight(g_right, g_view.rows[g_view.row], words); drawFoot(g_foot, words);
+        for (int k = 0; k < 4; ++k) if (!send(d, k, &g_left.px[(size_t(k / 2 * hh) * g_left.w + k % 2 * hw) * 4], hw, hh, g_left.w)) return false;
+        if (!send(d, RIGHT, g_right.px.data(), g_right.w, g_right.h, g_right.w) || !send(d, FOOTER, g_foot.px.data(), g_foot.w, g_foot.h, g_foot.w)) return false;
         g_drawn = true;
     }
-    if (!g_image[BACKGROUND] && !g_noBackground) { std::vector<uint8_t> p; drawBackground(p, 512, 288); g_noBackground = !send(d, BACKGROUND, p.data(), 512, 288, 512); }
+    if (!g_image[SKY] && !g_noBackground) {
+        std::vector<uint8_t> p; drawSky(p, 960, 540); g_noBackground = !send(d, SKY, p.data(), 960, 540, 960);
+        if (!g_noBackground) { drawPalms(p, 1020, 663); send(d, PALMS, p.data(), 1020, 663, 1020); }
+    }
     const auto put = [&](int n, float x, float y, float w, float h) { return g_image[n] && d->draw_canvas(d->ctx, g_image[n], std::round(x), std::round(y), w, h, 1, 1, 1, 1) > 0; };
-    if (!put(BACKGROUND, 0, 0, vw, vh) && d->draw_rect) d->draw_rect(d->ctx, 0, 0, vw, vh, .26f, .14f, .32f, 1, 0);
-    const float half = g_left.w / 2 * e, lx = std::round(LEFT_X * e);
-    bool ok = put(LEFT_A, lx, LEFT_Y * e, half, g_left.h * e) & put(LEFT_B, lx + half, LEFT_Y * e, half, g_left.h * e);
-    ok &= put(RIGHT, vw - RIGHT_X * e, RIGHT_Y * e, g_right.w * e, g_right.h * e);
-    ok &= put(FOOTER, vw - FOOT_X * e, vh - (1440 - FOOT_Y) * e, g_foot.w * e, g_foot.h * e);
+    if (!put(SKY, 0, 0, vw, vh) && d->draw_rect) d->draw_rect(d->ctx, 0, 0, vw, vh, .33f, .2f, .36f, 1, 0);
+    put(PALMS, vw - PALMS_W * e, vh - PALMS_H * e, PALMS_W * e, PALMS_H * e);
+    bool ok = true;
+    for (int k = 0; k < 4; ++k) ok &= put(k, (g_left.x0 + k % 2 * hw) * e, (g_left.y0 + k / 2 * hh) * e, hw * e, hh * e);
+    ok &= put(RIGHT, vw - (3440 - g_right.x0) * e, g_right.y0 * e, g_right.w * e, g_right.h * e);
+    ok &= put(FOOTER, vw - (3440 - g_foot.x0) * e, vh - (1440 - g_foot.y0) * e, g_foot.w * e, g_foot.h * e);
     return ok;
 }
 
@@ -595,7 +718,7 @@ inline void VISE_CALL onDraw(void*, const vise_draw_api_v1* d) {
         if (!(pad().buttons) || GetTickCount64() - g_closing > 1500) { g_closing = 0; letGo(); }
         else hold();
     } else if (g_holding) letGo();
-    if (g_image[0] || g_image[BACKGROUND]) giveBack(d);
+    if (g_image[0] || g_image[SKY]) giveBack(d);
 }
 
 // ---- the entry in the Start menu ----

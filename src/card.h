@@ -1,30 +1,28 @@
-// What this mod shows on the screen: the bet card before the first shot, the scoreboard during the match, the result at the end, and the camera
-// buttons while you aim. match.h decides which one.
+// What this mod shows on the screen: the scoreboard during the match, the result at the end, and the camera buttons while you aim. match.h decides which one.
 #pragma once
 #include "ink.h"
 #include "languages.h"
 #include "settings.h"
 namespace card {
 using namespace ink;
-enum Kind { NOTHING, BET, RESULT, SCORE, SHORT };  // SHORT: the result without a bigger bet
+enum Kind { NOTHING, RESULT, SCORE };
 struct Content {  // everything a card shows; it is only drawn again when this changes
-    int kind = NOTHING, times = 0, turn = -1;  // turn: 0 you, 1 the opponent, -1 unknown
+    int kind = NOTHING, turn = -1;             // turn: 0 you, 1 the opponent, -1 unknown
     int group = 0;                             // yours: 0 open table, 1 solids, 2 stripes, -1 unknown
     uint32_t balls = 0;
-    bool won = false, dpad = false;
-    int64_t stake = 0, extra = 0, worth = -1;  // worth -1: the stake was not seen
-    bool operator==(const Content& o) const { return kind == o.kind && times == o.times && turn == o.turn && group == o.group && balls == o.balls && won == o.won && dpad == o.dpad && stake == o.stake && extra == o.extra && worth == o.worth; }
+    bool won = false;
+    int64_t worth = -1;                        // what the match is worth, or what it brought; -1: the stake was not seen
+    bool operator==(const Content& o) const { return kind == o.kind && turn == o.turn && group == o.group && balls == o.balls && won == o.won && worth == o.worth; }
 };
 std::mutex g_mx;
 Content g_face;
 ULONGLONG g_when = 0;
-std::atomic<ULONGLONG> g_seen{0};  // last time the bet card was really drawn
 std::atomic<ULONGLONG> g_hint{0};  // last time LT was held while aiming (camera.h)
 std::atomic<ULONGLONG> g_hintSeen{0};  // last time the camera buttons were drawn
 void show(const Content& f) { std::lock_guard<std::mutex> lock(g_mx); g_face = f; g_when = GetTickCount64(); }
 
 float widthOf(int kind) { return kind == SCORE ? 420.f : 580.f; }
-float heightOf(int kind) { return kind == BET ? 370.f : kind == RESULT ? 288.f : kind == SHORT ? 235.f : 262.f; }
+float heightOf(int kind) { return kind == RESULT ? 235.f : 262.f; }
 std::wstring money(int64_t v, bool sign) { wchar_t t[32]; swprintf_s(t, L"%s$%lld", !sign || !v ? L"" : v < 0 ? L"-" : L"+", static_cast<long long>(v < 0 ? -v : v)); return t; }
 const wchar_t* T(int t, const Sheet& s) { return lang::text(t, s.language); }
 
@@ -36,8 +34,6 @@ void top(Sheet& s, int small_, int large) {
     s.dark(0, 96, 580); s.disc(514, 48, 58, ring, 170, 1e9f, 96); s.disc(514, 48, 58 * .93f, ball, 255, 1e9f, 96); s.disc(514, 48, 58 * .52f, ring); s.text(L"8", 514, 48 + 58 * .86f * .35f, 58 * .86f, ball, MIDDLE);
     s.text(T(small_, s), 18, 42, 34, GREY, FROM, 0, 420); s.text(T(large, s), 18, 81, 36, WHITE, FROM, 0, 420);
 }
-void roundButton(Sheet& s, float cx, float cy, const wchar_t* t) { s.disc(cx, cy, 16.5f, WHITE); s.text(t, cx, cy + 24 * .35f, 24, INK, MIDDLE); }
-void dpad(Sheet& s, float cx, float cy) { s.box(cx - 18, cy - 7, cx + 18, cy + 7, WHITE); s.box(cx - 7, cy - 18, cx + 7, cy + 18, INK); s.frame(cx - 7, cy - 18, cx + 7, cy + 18, 2, WHITE); s.box(cx - 7, cy - 7, cx + 7, cy + 7, WHITE); }
 void ball(Sheet& s, float cx, float cy, int n) {
     static Color colors[] = {{30, 30, 34}, {238, 184, 40}, {38, 78, 176}, {204, 40, 44}, {104, 58, 150}, {232, 112, 36}, {34, 122, 72}, {132, 34, 46}};
     Color& c = colors[n % 8]; s.disc(cx, cy, 18, INK);
@@ -45,23 +41,9 @@ void ball(Sheet& s, float cx, float cy, int n) {
     s.disc(cx, cy, 9, WHITE); s.text(std::to_wstring(n), cx, cy + 18 * .82f * .35f, 18 * .82f, INK, MIDDLE);
 }
 // ---- the cards ----
-void bet(Sheet& s, const Content& f) {
-    top(s, lang::POOL, lang::STAKES); s.middle(96, 302, 580); s.dark(302, 370, 580);
-    const std::wstring times = std::to_wstring(settings::kTimes[f.times]) + L"X";
-    if (f.dpad) {
-        s.text(T(lang::BET, s), 18, 145, 34, LIGHT, FROM, 2, 360); s.slant(398, 562, 145, INK); s.text(times, 480, 144, 34, WHITE, MIDDLE); s.arrow(423, 131.5f, -1, WHITE); s.arrow(542, 131.5f, 1, WHITE);
-    } else line(s, 145, lang::BET, times);
-    static Color bar = {214, 200, 194}; s.box(17, 152, 562, 169, bar, 120);
-    for (int i = 0; i < settings::TIMES; ++i) { const float a = 17 + 109.f * i, b = a + 109; if (i <= f.times) s.box(a, 152, b, 169, WHITE); s.frame(a, 152, b, 169, 2, INK); }
-    line(s, 227, lang::TABLE_STAKE, money(f.stake, false)); line(s, 280, lang::PLAYING_FOR, money(f.worth, false));
-    const wchar_t *left = T(f.dpad ? lang::CHANGE_BET : lang::IN_MENU, s), *right = T(lang::CONFIRM, s); const float x = f.dpad ? 66.f : 18.f, a = s.width(left, 29), b = s.width(right, 29), k = std::min(1.f, (519 - x - 22) / (a + b));
-    if (f.dpad) dpad(s, 38, 336);
-    s.text(left, x, 346.5f, 29, LIGHT, FROM, 0, a * k); roundButton(s, 546, 336, L"A"); s.text(right, 519, 346.5f, 29, LIGHT, UNTIL, 0, b * k);
-}
 void result(Sheet& s, const Content& f) {
-    top(s, lang::POOL, f.won ? lang::WON : lang::LOST); const float up = f.kind == SHORT ? 53.f : 0.f; s.middle(96, 220 - up, 580); s.dark(220 - up, 288 - up, 580);
-    line(s, 145, lang::TABLE_STAKE, money(f.stake, true)); if (!up) line(s, 198, lang::BIGGER_BET, money(f.extra, true));
-    const float w = s.text(money(f.stake + f.extra, true), 562, 267 - up, 40, f.won ? GREEN : RED, UNTIL); s.text(T(lang::TOTAL, s), 18, 267 - up, 36, WHITE, FROM, 0, 562 - w - 40);
+    top(s, lang::POOL, f.won ? lang::WON : lang::LOST); s.middle(96, 167, 580); s.dark(167, 235, 580); const std::wstring total = money(f.worth, true);
+    line(s, 145, lang::TABLE_STAKE, total); const float w = s.text(total, 562, 214, 40, f.won ? GREEN : RED, UNTIL); s.text(T(lang::TOTAL, s), 18, 214, 36, WHITE, FROM, 0, 562 - w - 40);
 }
 void score(Sheet& s, const Content& f) {
     s.dark(0, 54, 420); s.middle(54, 262, 420); float w = 0;
@@ -122,8 +104,8 @@ void paint(const vise_draw_api_v1* d) {
     static Sheet s; static Content last; static float lastE = 0, lastU = 0, hintW = 0; static int lastL = -1, hintL = -1; const int l = shared_menu::language(); const float vw = d->viewport_width, vh = d->viewport_height;
     if (f.kind != NOTHING) {
         float x, y, e; place(f.kind, vw, vh, x, y, e); const float raster = std::min(e, 1.74f); const bool fresh = !g_card.id || !(f == last) || e != lastE || l != lastL;  // images go up to 1024 pixels
-        if (fresh) { s.clear(widthOf(f.kind), heightOf(f.kind), raster, l); f.kind == BET ? bet(s, f) : f.kind == SCORE ? score(s, f) : result(s, f); last = f; lastE = e; lastL = l; }
-        if (put(d, g_card, fresh ? &s : nullptr, x, y, e / raster)) { g_failures = 0; if (f.kind == BET) g_seen = GetTickCount64(); } else { ++g_failures; giveBack(d, g_card); }
+        if (fresh) { s.clear(widthOf(f.kind), heightOf(f.kind), raster, l); f.kind == SCORE ? score(s, f) : result(s, f); last = f; lastE = e; lastL = l; }
+        if (put(d, g_card, fresh ? &s : nullptr, x, y, e / raster)) g_failures = 0; else { ++g_failures; giveBack(d, g_card); }
     }
     if (hint) {  // above the game's own two lines (1313 and 1382.75 on a 1440 line screen), one step above them
         const float u = std::min(vh / 1440, vw / 2560), raster = std::min(u, 1.74f), edge = vw / 2 + core::hudWidth(vw, vh) / 2; const bool fresh = !g_hints.id || u != lastU || l != hintL;

@@ -1,6 +1,6 @@
 # POOLFESSIONAL
 
-**Pool in GTA VI, the way it should be: bigger bets, a scoreboard that stays on the screen, and a clear view of the shot.**
+**Pool in GTA VI, the way it should be: a table stake you choose, a scoreboard that stays on the screen, and a clear view of the shot.**
 
 [Leia em português](README.pt-BR.md) · [Changelog](CHANGELOG.md)
 
@@ -8,10 +8,10 @@ By **Hotline**. A plugin for [VISE](https://github.com/letilav0/VISE). Open sour
 
 ## What it does
 
-- **Bigger bets.** Before the first shot, a card lets you play for 2, 5, 10, 25 or 100 times the table's stake. Nothing counts until you press **A**.
+- **Table stake.** Choose what every match is worth: $50, $100, $250, $500 or $1000. It counts from the start, no matter who breaks. It comes turned off.
 - **Scoreboard.** During the whole match: what you are playing for, the balls each player has left, solids or stripes, and whose turn it is. No button to hold.
 - **Result card.** How much you won or lost, at the end.
-- **Object ball line.** Shows where the ball you are about to hit will go, and roughly where it goes after the cushion.
+- **Object ball line.** Lies on the cloth and shows where the ball you are about to hit will go, and roughly where it goes after the cushion.
 - **Two extra cameras.** One a little higher and one right above the table.
 
 Everything can be adjusted or turned off. No game file is touched.
@@ -20,7 +20,7 @@ Everything can be adjusted or turned off. No game file is touched.
 
 - GTA VI for PC, build **1.0.2.1**
 - **VISE 0.9.8** (tested version)
-- An Xbox-style controller, to confirm the bet and use the cameras
+- An Xbox-style controller, to use the extra cameras
 - Offline single player only
 
 ## Install
@@ -33,22 +33,21 @@ Everything can be adjusted or turned off. No game file is touched.
 
 | When | Button | What it does |
 |---|---|---|
-| Bet card on the screen | D-pad left / right | Changes the bet |
-| Bet card on the screen | **A** | Confirms the bet. After that it cannot be changed |
 | Aiming, with **LT** held | **B** | Higher camera. Again: back to the game's |
 | Aiming, with **LT** held | **X** | Camera above the table. Again: back to the game's |
 
 Letting go of LT or taking the shot also goes back to the game's camera.
 
-## How the bet works
+## How the table stake works
 
-The table charges and shows its own stake, as always. The mod only adds the difference, to your wallet or out of it, when the match ends.
+The table charges and shows its own stake, as always. The value you choose is the **total**: with $500, you win $500 or lose $500, the table's stake included. The mod only settles the difference, once, when the match ends.
 
-- **Without pressing A,** the first shot starts a normal match, for the table's stake only.
-- **If the opponent breaks,** the card comes at your first turn, and you can confirm until your first shot.
-- You never bet more than you have in your wallet.
+- **It counts from the start.** Nothing to confirm, and it does not matter who breaks. If the opponent sinks the 8 ball on the break, it counts too.
+- **It is locked during the match.** A change in the menu counts from the next one.
+- **Not enough money?** The match is worth the highest option your wallet covers. If it covers none, it is worth the table's own stake. Your wallet never goes below zero.
+- **Free matches stay free,** and a table that already costs as much as your choice, or more, keeps its own stake.
 - The result comes a moment after the match ends. If the prize or the stake comes in late, after the game says you lost, what the mod took goes back.
-- If the match is abandoned, or the game gives the stake back, the mod changes nothing.
+- If you leave the match or close the game, the mod changes nothing: you lose only what the table had charged. The menu is free again about three minutes after a match is left.
 
 ## Settings
 
@@ -56,11 +55,9 @@ Everything is in **Start > MODS**, and changes are saved at once.
 
 | Setting | Default | What it changes |
 |---|---|---|
-| **Bigger bet** | On | The bet card. Off: only the table's stake |
-| **Bet** | 10x | 2x, 5x, 10x, 25x or 100x the table's stake |
-| **Change the bet with the D-pad** | On | Off: the bet is changed only in the menu |
+| **Table stake** | Off | $50, $100, $250, $500 or $1000 for every match. Off: the table's own stake. Locked during a match |
 | **Scoreboard** | On | The scoreboard during the match |
-| **Result card** | On | What you won or lost, at the end of the match. Shown only with Bigger bet on |
+| **Result card** | On | What you won or lost, at the end of the match |
 | **Object ball line** | On | The path of the ball you are about to hit |
 | **Go on after the cushion** | On | A fainter stripe with the rough path after the cushion |
 | **Line length (cm)** | 260 | 20 to 260. At 260 it always reaches the cushion. Shorter, it fades out if it hits nothing; if it hits something, it stays firm up to there |
@@ -79,7 +76,8 @@ Everything is in **Start > MODS**, and changes are saved at once.
 
 - **8-ball only.** Other kinds of match are not supported.
 - **The path after the cushion is approximate.** Spin and speed change the real one.
-- **The bet needs a controller.** On keyboard you can still play, but there is no key to confirm a bigger bet.
+- **Other purchases next to a table.** The game does not say what a payment was for. If you buy something for $5 to $1000 right beside a table and start a free match there within two minutes, the mod may take it for a paid one.
+- **Very short lines, straight ahead, in the game's own camera** can be hidden behind the ball itself, because that camera is almost at table height.
 - **If you join a match halfway,** the scoreboard may take a few seconds to know who has solids and who has stripes. Until then it shows only the balls left.
 - **On 16:9 and 16:10 screens** the scoreboard covers a small part of the left edge of the table.
 - **Designed on a 3440x1440 screen.** Other resolutions, from 1280x720 to 7680x4320, were checked with images only. Reports are welcome.
@@ -124,7 +122,7 @@ If something does not show up, open `plugins\Poolfessional.log`: it says what ha
 
 **Match.** Groups and turn are read from the objects of the game's pool script, and never written. If they are not found, the plugin works them out from what happens on the table.
 
-**Bet.** The plugin sees the stake leave the wallet, hears the end of the match through the statistic the game records, and only then adds or takes the difference.
+**Table stake.** The plugin sees the stake leave the wallet next to a table and fixes the value of the match at that moment. It hears the end of the match through the statistic the game records, and only then adds or takes the difference.
 
 **Safety.** The plugin checks the game build and the first bytes of the only function it hooks. If anything is different, it leaves it alone.
 
@@ -142,18 +140,21 @@ This makes `Poolfessional.asi` and runs the tests, which load the real plugin wi
 
 | Path | Content |
 |---|---|
-| `src/table.h` | Reads the table and draws the line |
-| `src/match.h` | The match: groups, turn, buttons and which card is shown |
-| `src/bet.h` | The bigger bet |
+| `src/table.h` | Reads the table and works out the line |
+| `src/stripe.h` | Draws the line lying on the cloth |
+| `src/match.h` | The match: groups, turn and which card is shown |
+| `src/bet.h` | The table stake |
 | `src/camera.h` | The extra cameras |
 | `src/card.h`, `src/ink.h` | The cards, and how they are drawn |
 | `src/languages.h` | The texts, one block per language |
 | `src/settings.h`, `src/page.h` | The settings, and their tab on the MODS page |
-| `src/shared_menu.h` | The MODS page, shared with other mods |
+| `src/shared_menu.h`, `.rc`, `_title.ttf`, `_text.ttf` | The MODS page, shared with other mods, and its fonts |
 | `src/game_addresses.h` | Everything that depends on the game build |
 | `src/name.h` | Name and version of the mod |
 | `src/core.h`, `src/plugin.cpp`, `src/plugin.rc` | Log, settings file, native calls and start-up |
 | `assets/` | The font of the cards |
+| `licenses/` | The licences of the fonts |
+| `tools/make_fonts.py` | Makes the two fonts of the MODS page |
 | `sdk/vise.h` | The plugin header of VISE 0.9.8, unchanged |
 
 ## Licence
@@ -165,7 +166,7 @@ This makes `Poolfessional.asi` and runs the tests, which load the real plugin wi
 - **Hotline**: author of POOLFESSIONAL.
 - **PoolOverhead contributors**: **Pool+**. The layout of the game's pool script objects, the rules followed when they are not found and the numbers of the camera above the table come from it.
 - **letilav0** and contributors: [VISE](https://github.com/letilav0/VISE) and its SDK.
-- **The Barlow Project Authors**: the Barlow Condensed font.
+- **The Barlow Project Authors** and **The Figtree Project Authors**: the fonts.
 
 Third-party notices are in [THIRD_PARTY.md](THIRD_PARTY.md).
 

@@ -18,4 +18,4 @@ This mod cannot read the words the game itself uses, so they were looked up in r
 | 简体中文 | 全色 / 半色 | 开放球局 | zhuanlan.zhihu.com, wzut.edu.cn, xj1998.com |
 | 繁體中文 | 小花 / 大花 | 開放球局 | home.gamer.com.tw, must9ball.pixnet.net, ptt.cc |
 
-Not confirmed, in every language: the words for being on the 8 ball, the bet, the stake, the opponent, the cameras and the rest of the page.
+Not confirmed, in every language: the words for being on the 8 ball, the table stake, the opponent, the cameras and the rest of the page.

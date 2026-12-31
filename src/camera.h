@@ -122,6 +122,7 @@ void watch(float dt) {
 void watchSafely(float dt) { static bool error = false; if (error) return; __try { watch(dt); } __except (EXCEPTION_EXECUTE_HANDLER) { error = true; } }
 bool stepSafely(float dt) { __try { step(dt); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
 void tick(double dt) {
+    table::g_above = g_cam && g_made == ABOVE;
     if (g_error) return;
     core::g_refused = false;
     const bool ok = stepSafely(float(std::clamp(dt, 0.0, 0.25)));

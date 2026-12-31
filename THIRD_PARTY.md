@@ -56,6 +56,15 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Barlow Condensed
+## Barlow Condensed and Figtree
 
-`assets/BarlowCondensed-Bold.ttf`, unchanged, also inside `Poolfessional.asi`. Copyright 2017 The Barlow Project Authors, SIL Open Font License 1.1. The full text is in [assets/BarlowCondensed-OFL.txt](assets/BarlowCondensed-OFL.txt).
+The font of the cards, `assets/BarlowCondensed-Bold.ttf`, is Barlow Condensed Bold, unchanged.
+
+The fonts of the MODS page, `src/shared_menu_title.ttf` and `src/shared_menu_text.ttf`, are modified versions of Barlow Condensed Bold and Figtree: `tools/make_fonts.py` keeps only the Latin letters, sets one weight and gives them other names.
+
+All three are also inside `Poolfessional.asi`.
+
+- Barlow Condensed: Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow), [SIL Open Font License 1.1](licenses/BarlowCondensed-OFL.txt).
+- Figtree: Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree), [SIL Open Font License 1.1](licenses/Figtree-OFL.txt).
+
+These fonts stay under that licence, not under the MIT licence of the rest. A package with the plugin must include both licence files.

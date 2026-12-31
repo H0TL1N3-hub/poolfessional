@@ -1,0 +1,4 @@
+// The fonts of the MODS page (shared_menu.h). Put this in the .rc of the plugin:  #include "shared_menu.rc"
+// Barlow Condensed and Figtree, SIL Open Font License 1.1, cut down by tools/make_fonts.py. See THIRD_PARTY.md.
+SHARED_MENU_TITLE 10 "shared_menu_title.ttf"
+SHARED_MENU_TEXT 10 "shared_menu_text.ttf"
