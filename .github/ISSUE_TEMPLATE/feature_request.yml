@@ -1,0 +1,15 @@
+name: Suggestion
+description: An idea for the mod, or a better translation
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: You can write in English or Portuguese. For a translation, give the language, the text as it is now and how it should be.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it would help

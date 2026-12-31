@@ -1,0 +1,141 @@
+// Log, settings file, native calls and the controller, shared by the rest of the plugin.
+#pragma once
+#define NOMINMAX
+#include <windows.h>
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <vector>
+#include "game_addresses.h"
+#include "name.h"
+#include "vise.h"
+
+#define MOD_WIDE2(x) L##x
+#define MOD_WIDE(x) MOD_WIDE2(x)
+
+namespace core {
+const vise_host_api_v1* g_host = nullptr;
+HINSTANCE g_module = nullptr;
+std::wstring g_folder, g_ini, g_log;
+uint8_t* g_base = nullptr;   // start of the game image, only set when the build is the supported one
+bool g_refused = false;      // VISE refused a native call since this was last cleared
+uint64_t g_ped[2] = {};
+
+// Files are written by a thread of their own: a busy disk must never hold the game back.
+struct Job { std::string text; const wchar_t* section = nullptr; const wchar_t* key = nullptr; std::wstring value; };  // with a key: a line of the settings file
+struct Writer { std::mutex mx; std::vector<Job> jobs; HANDLE wake = nullptr, thread = nullptr; bool quit = false; };
+Writer* g_writer = nullptr;  // never freed: the thread may outlive everything else when the game closes
+void save(const Job& j) {
+    if (j.key) { WritePrivateProfileStringW(j.section, j.key, j.value.c_str(), g_ini.c_str()); return; }
+    if (FILE* f = _wfopen(g_log.c_str(), L"ab")) { fwrite(j.text.data(), 1, j.text.size(), f); fclose(f); }
+}
+DWORD WINAPI writerThread(void* p) {
+    Writer& w = *static_cast<Writer*>(p);
+    for (;;) {
+        WaitForSingleObject(w.wake, INFINITE);
+        std::vector<Job> jobs; bool quit;
+        { std::lock_guard<std::mutex> lock(w.mx); jobs.swap(w.jobs); quit = w.quit; }
+        for (const auto& j : jobs) save(j);
+        if (quit) return 0;
+    }
+}
+void push(Job j) {
+    if (!g_writer || !g_writer->thread) { save(j); return; }
+    {
+        std::lock_guard<std::mutex> lock(g_writer->mx);
+        if (g_writer->jobs.size() > 2000) return;  // the disk stopped answering
+        g_writer->jobs.push_back(std::move(j));
+    }
+    SetEvent(g_writer->wake);
+}
+void startWriter() {
+    g_writer = new Writer; g_writer->wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (g_writer->wake) g_writer->thread = CreateThread(nullptr, 0, writerThread, g_writer, 0, nullptr);
+}
+void stopWriter() {  // writes what is left; the thread must be gone before the plugin is unloaded
+    if (!g_writer || !g_writer->thread) return;
+    { std::lock_guard<std::mutex> lock(g_writer->mx); g_writer->quit = true; }
+    SetEvent(g_writer->wake); WaitForSingleObject(g_writer->thread, INFINITE);
+    CloseHandle(g_writer->thread); CloseHandle(g_writer->wake); g_writer->thread = nullptr;
+}
+void log(const char* fmt, ...) {
+    SYSTEMTIME t; GetLocalTime(&t);
+    char b[700]; const int n = snprintf(b, sizeof b, "[%02d:%02d:%02d] ", t.wHour, t.wMinute, t.wSecond);
+    va_list a; va_start(a, fmt); vsnprintf(b + n, sizeof b - n, fmt, a); va_end(a);
+    push({std::string(b) + "\r\n"});
+}
+int readInt(const wchar_t* section, const wchar_t* key, int def, int lo, int hi) { return std::clamp(int(GetPrivateProfileIntW(section, key, def, g_ini.c_str())), lo, hi); }
+std::wstring readText(const wchar_t* section, const wchar_t* key, const wchar_t* def) { wchar_t b[128]; GetPrivateProfileStringW(section, key, def, b, 128, g_ini.c_str()); return b; }
+void writeText(const wchar_t* section, const wchar_t* key, const std::wstring& v) { push({"", section, key, v}); }
+
+uint64_t bits(float f) { uint32_t b; memcpy(&b, &f, 4); return b; }
+uint64_t two(float x, float y) { return bits(x) | bits(y) << 32; }
+float real(uint64_t v) { const uint32_t b = uint32_t(v); float f; memcpy(&f, &b, 4); return f; }
+
+// Natives may only be called from the script tick.
+uint64_t call(uint64_t hash, std::initializer_list<uint64_t> args, uint64_t* second = nullptr) {
+    vise_native_ctx_v1 c{}; c.size = sizeof c;
+    for (uint64_t a : args) c.args[c.arg_count++] = a;
+    if (g_host->invoke_native(g_host->ctx, hash, &c) != VISE_OK) { g_refused = true; return 0; }
+    if (second) *second = c.returns[1];
+    return c.returns[0];
+}
+struct Point { float x, y, z; };
+Point point(uint64_t hash, std::initializer_list<uint64_t> args) { uint64_t z = 0; const uint64_t xy = call(hash, args, &z); return {real(xy), real(xy >> 32), real(z)}; }
+bool capability(const char* name) {
+    int32_t has = 0;
+    return g_host->query_capability(g_host->ctx, vise_str_view_t{name, strlen(name)}, &has) == VISE_OK && has;
+}
+void start(const vise_host_api_v1* host) {
+    g_host = host;
+    wchar_t p[MAX_PATH]{}; GetModuleFileNameW(g_module, p, MAX_PATH);
+    if (wchar_t* s = wcsrchr(p, L'\\')) s[1] = 0;
+    g_folder = p; g_ini = g_folder + MOD_WIDE(MOD_FILE) L".ini"; g_log = g_folder + MOD_WIDE(MOD_FILE) L".log";
+    DeleteFileW(g_log.c_str());
+    startWriter();
+}
+bool findGame() {  // false: another build of the game, leave it alone
+    vise_target_image_info_v1 i{}; i.size = sizeof i;
+    if (g_host->target_image(g_host->ctx, &i) != VISE_OK || !i.base_address) { log("the game image was not identified: the mod stays off"); return false; }
+    if (i.coff_timestamp != game::kTimestamp) { log("unsupported game build (%08X, expected %08X): the mod stays off", i.coff_timestamp, game::kTimestamp); return false; }
+    g_base = reinterpret_cast<uint8_t*>(i.base_address);
+    return true;
+}
+bool findPlayer() {
+    uint64_t p[2] = {}; p[0] = call(game::PLAYER_PED_ID, {}, &p[1]);
+    if ((!p[0] && !p[1]) || !(call(game::DOES_ENTITY_EXIST, {p[0], p[1]}) & 0xFF)) return false;
+    g_ped[0] = p[0]; g_ped[1] = p[1]; return true;
+}
+bool copy(uint64_t from, void* to, size_t n) { SIZE_T done = 0; return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(from), to, n, &done) && done == n; }  // fails instead of crashing
+
+// On a wide screen the game keeps its HUD in a 16:9 area in the middle, unless a widescreen mod changed that.
+bool wideHud() { return g_base && g_base[game::kWideHud] == 0xEB; }
+float hudWidth(float w, float h) { return wideHud() ? w : std::min(w, h * 16 / 9); }
+
+// ---- controller: asks for the four pads every 2 s at most, because asking for one that is not there is slow ----
+struct Pad { DWORD packet; WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; };  // XINPUT_STATE
+enum : WORD { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, A = 0x1000, B = 0x2000, X = 0x4000 };
+bool readPad(Pad& c) {
+    static DWORD(WINAPI * f)(DWORD, Pad*) = nullptr;
+    static DWORD which = 4; static ULONGLONG later = 0;
+    c = Pad{};
+    if (!f) {
+        const HMODULE m = GetModuleHandleW(L"xinput1_4.dll");
+        if (!m || !(f = reinterpret_cast<decltype(f)>(GetProcAddress(m, "XInputGetState")))) return false;
+    }
+    if (which < 4 && f(which, &c) == 0) return true;
+    which = 4;
+    if (GetTickCount64() < later) return false;
+    for (DWORD i = 0; i < 4; ++i) { c = Pad{}; if (f(i, &c) == 0) { which = i; return true; } }
+    later = GetTickCount64() + 2000; c = Pad{};
+    return false;
+}
+bool viseMenuOpen() { int32_t m = 0; return g_host->is_menu_open && g_host->is_menu_open(g_host->ctx, &m) == VISE_OK && m; }
+bool gameInFront() { DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid); return pid == GetCurrentProcessId(); }
+}  // namespace core

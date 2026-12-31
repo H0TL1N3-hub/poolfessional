@@ -1,0 +1,5 @@
+# Files are stored and checked out exactly as they are: build.bat needs CRLF, everything else uses LF.
+* -text
+*.png binary
+sdk/** linguist-vendored
+*.ttf binary

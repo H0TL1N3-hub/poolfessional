@@ -1,0 +1,26 @@
+#include <winver.h>
+#include "name.h"
+101 10 "..\\assets\\BarlowCondensed-Bold.ttf"
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION MOD_VERSION_NUMBERS
+PRODUCTVERSION MOD_VERSION_NUMBERS
+FILETYPE VFT_DLL
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", MOD_NAME ", a VISE plugin for GTA VI"
+      VALUE "ProductName", MOD_NAME
+      VALUE "CompanyName", MOD_AUTHOR
+      VALUE "LegalCopyright", "Copyright (c) 2026 " MOD_AUTHOR ". MIT License."
+      VALUE "OriginalFilename", MOD_FILE ".asi"
+      VALUE "FileVersion", MOD_VERSION
+      VALUE "ProductVersion", MOD_VERSION
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

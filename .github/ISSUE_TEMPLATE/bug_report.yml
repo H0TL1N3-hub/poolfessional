@@ -1,0 +1,58 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report! You can write in English or Portuguese.
+        Before you start, please read "Known limits" in the README.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead. A screenshot helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: Which pool table, the stake, whose turn it was, and whether it happens every time.
+    validations:
+      required: true
+  - type: input
+    id: mod
+    attributes:
+      label: Mod version
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game build
+      placeholder: 1.0.2.1
+    validations:
+      required: true
+  - type: input
+    id: vise
+    attributes:
+      label: VISE version
+      placeholder: 0.9.8
+    validations:
+      required: true
+  - type: input
+    id: screen
+    attributes:
+      label: Screen resolution and language of the game
+  - type: textarea
+    id: mods
+    attributes:
+      label: Other mods installed
+      description: Above all, any other mod that changes pool.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Attach `plugins\Poolfessional.log`, or paste it here. It is written again every time the game starts, so copy it before you play again.
