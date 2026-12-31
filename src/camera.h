@@ -60,7 +60,11 @@ void place(const table::Table& m) {
     const float up = g_up + get(CAMERA_HEIGHT) / 100.f, back = std::max(0.3f, g_back + get(CAMERA_BACK) / 100.f);
     show(HIGHER, core::two(b.x - dx * back, b.y - dy * back), bits(b.z + up), core::two(-std::atan2(up, back + g_ahead) + get(CAMERA_TILT) * 0.01745329252f, 0), bits(std::atan2(-dx, dy)), zoomed(g_fov));
 }
+enum Reason { OPENED, NO_TABLE, NO_PAD, MENU, LT_UP, DPAD, LT_SHORT, NO_CUE_BALL, NOT_MADE, BAD_PLACE, NO_HINTS };
+int g_why = OPENED;  // only for the log: why the view asked for is not on the screen in this frame
+const uint8_t* g_yours = nullptr;  // the table, when it is your turn and the balls are still (match.h)
 void step(float dt) {
+    g_why = OPENED;
     constexpr WORD kButtons[] = {core::B, core::X};
     const uint8_t* s = table::aiming(); core::Pad c;
     const bool read = s && core::readPad(c) && !core::viseMenuOpen() && !shared_menu::g_open, aim = read && c.lt > 30;
@@ -74,16 +78,54 @@ void step(float dt) {
     }
     if (aim && on(CAMERA)) card::g_hint = GetTickCount64();
     if (!aim) g_wanted = NONE;
+    if (g_wanted != NONE && g_aimed < STEADY) g_why = LT_SHORT;
     if (!on(CAMERA) || g_wanted == NONE || g_aimed < STEADY) return release();
     table::Table m; table::read(s, m);
-    if (m.there[0]) place(m);
+    if (!m.there[0]) { g_why = NO_CUE_BALL; return; }
+    place(m);
+    if (!g_cam) g_why = g_wanted == NONE ? NOT_MADE : BAD_PLACE;
 }
+// Only a record, it changes nothing: when you asked for a camera in your turn and it did not open, one line for each aim, written when the aim ends,
+// says what was in the way.
+struct Watch { bool active, opened, b, x, dpad, hints; int why, block, lt, aiming, cue; float time, blocked, fine, quiet; };
+void watch(float dt) {
+    static Watch o; static bool held[2], padSeen = false; constexpr WORD kButtons[] = {core::B, core::X};
+    const uint8_t* const t = table::listed(g_yours) ? g_yours : table::withCue();
+    core::Pad c{}; const bool counts = on(CAMERA) && t, read = counts && core::readPad(c);
+    if (!read) c = core::Pad{};
+    bool fresh[2], up = true;
+    for (int v = 0; v < 2; ++v) { const bool down = (c.buttons & kButtons[v]) != 0; fresh[v] = down && !held[v]; held[v] = down; up &= !down; }
+    if (counts) {
+        padSeen |= read;
+        const bool menu = core::viseMenuOpen() || shared_menu::g_open, lt = c.lt > 30, tap = (fresh[0] || fresh[1]) && (lt || !menu), blind = !read && padSeen && t[game::CUE_IN_HAND];
+        if (!o.active && (lt || tap || blind)) { o = Watch{}; o.active = true; }
+        if (!o.active) return;
+        const int block = !read ? NO_PAD : !table::aiming() ? NO_TABLE : menu ? MENU : OPENED;
+        const bool dpad = (c.buttons & (core::DOWN | core::LEFT)) != 0;
+        const auto keep = [&](int& where, int q) { where = q; if (q) { o.lt = c.lt; o.aiming = t[game::AIMING]; o.cue = t[game::CUE_IN_HAND]; } };
+        o.time += dt; o.opened |= g_cam != 0; o.b |= fresh[0] && tap; o.x |= fresh[1] && tap; o.dpad |= dpad && tap; o.hints |= GetTickCount64() - card::g_hintSeen < 300;
+        if (tap) keep(o.why, block ? block : !lt ? LT_UP : dpad ? DPAD : OPENED);
+        if (g_why) keep(o.why, g_why);
+        if (block && (lt || blind)) { if (o.block != block) { o.blocked = 0; keep(o.block, block); } o.blocked += dt; }
+        if (!block && lt) { if (!o.why) keep(o.block, NO_HINTS); o.fine += dt; o.block = OPENED; o.blocked = 0; }
+        o.quiet = lt || blind || !up ? 0 : o.quiet + dt;
+        if (o.quiet < .5f) return;
+    }
+    if (!o.active) return;
+    o.active = false;  // the aim is over: everything released, the shot taken or the turn gone
+    const int q = o.opened ? OPENED : o.why ? o.why : o.block && o.blocked > 1.5f ? o.block : o.fine > 1 && !o.hints ? NO_HINTS : OPENED;
+    if (!q) return;
+    static const char* const n[] = {"", "table not found", "controller not read", "a menu was open", "LT not held", "D-pad held", "LT released before 0.3 s", "cue ball not on the table", "the game did not make the camera", "cue or table in an impossible place", "camera buttons not drawn"};
+    static const char* const w[] = {"no", "yes"};
+    core::log("camera: did not open: %s; table DC %d DE %d, LT %d, B %s, X %s, D-pad %s, buttons shown %s, aim of %.1f s", n[q], o.aiming, o.cue, o.lt, w[o.b], w[o.x], w[o.dpad], w[o.hints], o.time);
+}
+void watchSafely(float dt) { static bool error = false; if (error) return; __try { watch(dt); } __except (EXCEPTION_EXECUTE_HANDLER) { error = true; } }
 bool stepSafely(float dt) { __try { step(dt); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
 void tick(double dt) {
     if (g_error) return;
     core::g_refused = false;
     const bool ok = stepSafely(float(std::clamp(dt, 0.0, 0.25)));
-    if (ok && !core::g_refused) return;
+    if (ok && !core::g_refused) return watchSafely(float(std::clamp(dt, 0.0, 0.25)));
     g_error = true; core::log(ok ? "camera: VISE refused a function, off until the game restarts" : "camera: error, off until the game restarts");
     release(); core::g_refused = false;
 }

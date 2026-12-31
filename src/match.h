@@ -99,7 +99,7 @@ void rules(const uint8_t* s, float dt, bool cue) {  // what the script decides, 
     g_turnR = good ? g_shooter : 1 - g_shooter;  // hitting the wrong ball first cannot be seen from here; the cue in your hand puts it right
 }
 void step(float dt) {
-    const uint8_t* const cue = table::withCue();
+    const uint8_t* const cue = table::withCue(); camera::g_yours = nullptr;
     if (bet::g_endedForMatch.exchange(false) && g_on) { end("the game said so"); g_finished = true; }
     if (g_on && !table::listed(g_table)) end("the table left the memory");
     if (g_finished && table::listed(g_table) && table::racked(g_table)) g_finished = false;  // racked again: another match on the same table
@@ -111,7 +111,7 @@ void step(float dt) {
     }
     if (!g_on && cue && near_ < 8 && !(g_finished && cue == g_table && !table::racked(cue))) begin(cue);
     card::Content q;
-    if (g_bills != bet::g_bills) { g_bills = bet::g_bills; g_result = bet::g_bill; g_showResult = 8; }
+    if (g_bills != bet::g_bills) { g_bills = bet::g_bills; g_result = bet::g_bill; g_showResult = g_result.result ? 8.f : 0.f; }
     if (g_on) {
         rules(g_table, dt, cue == g_table);
         if ((g_noCue = cue == g_table || g_still < 1 ? 0 : g_noCue + dt) > bet::FORGOTTEN) end("abandoned");
@@ -131,13 +131,14 @@ void step(float dt) {
             if (a == SOLIDS || b == STRIPES) q.group = 1; else if (a == STRIPES || b == SOLIDS) q.group = 2; else if (a == OPEN && b == OPEN) q.group = 0;  // both on the 8: what was known stays
             if (q.group > 0) g_groupR = q.group; else if (!q.group && g_groupR < 0) g_groupR = 0;  // if reading stops, the rules go on from here
         }
+        if (!q.turn && g_still > .6f) camera::g_yours = g_table;
         if (q.group != g_groupSaid || (q.turn != g_turnSaid && g_still > .6f)) {
             static const char* const n[] = {"?", "open", "solids", "stripes"}; static const char* const w[] = {"?", "you", "opponent"}; g_groupSaid = q.group; g_turnSaid = q.turn;
             core::log("match: you %s, turn %s (%s; worked out: %s, %s), balls %04x", n[q.group + 1], w[q.turn + 1], script ? "read" : "worked out", n[g_groupR + 1], w[g_turnR + 1], balls);
         }
         if (bet::g_asking && on(BET) && bet::g_stake && !bet::g_settling && !g_rolling) { q.kind = card::BET; q.times = get(BET_TIMES); q.stake = bet::g_stake; q.worth = q.stake + bet::offer(); q.dpad = on(BET_DPAD); }
     }
-    if ((g_showResult -= dt) > 0 && g_result.bigger && on(RESULT) && q.kind != card::BET) { q = {}; q.kind = card::RESULT; q.won = g_result.result == 2; q.stake = g_result.stake; q.extra = g_result.extra; }
+    if ((g_showResult -= dt) > 0 && (g_result.bigger || on(BET)) && on(RESULT) && q.kind != card::BET) { q = {}; q.kind = g_result.bigger ? card::RESULT : card::SHORT; q.won = g_result.result == 2; q.stake = g_result.stake; q.extra = g_result.extra; }
     card::show(q);
 }
 void buttons() {  // with the card on the screen, left and right change the bet and A confirms it. The game still gets the buttons

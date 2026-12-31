@@ -45,7 +45,9 @@ Soltar o LT ou dar a tacada também volta para a câmera do jogo.
 A mesa cobra e mostra o valor dela, como sempre. O mod só acrescenta a diferença, na sua carteira ou saindo dela, quando a partida acaba.
 
 - **Sem apertar A,** a primeira tacada começa uma partida normal, valendo só o valor da mesa.
+- **Se o adversário der a saída,** o cartão aparece na sua primeira vez, e dá para confirmar até a sua primeira tacada.
 - Você nunca aposta mais do que tem na carteira.
+- O resultado aparece logo depois do fim da partida. Se o prêmio ou o valor da mesa entrar atrasado, depois do aviso de derrota, o que o mod tirou volta.
 - Se a partida for abandonada, ou se o jogo devolver o valor, o mod não muda nada.
 
 ## Opções
@@ -58,10 +60,10 @@ Fica tudo em **Start > MODS**, e as mudanças são salvas na hora.
 | **Valor da aposta** | 10x | 2x, 5x, 10x, 25x ou 100x o valor da mesa |
 | **Mudar aposta no direcional** | Ligada | Desligada: a aposta só muda no menu |
 | **Placar** | Ligado | O placar durante a partida |
-| **Cartão do resultado** | Ligado | O cartão no fim da partida com aposta confirmada |
+| **Cartão do resultado** | Ligado | Quanto você ganhou ou perdeu, no fim da partida. Só aparece com a Aposta maior ligada |
 | **Linha da bola alvo** | Ligada | O caminho da bola que você vai acertar |
 | **Continuar depois da tabela** | Ligada | Faixa mais fraca, com o caminho aproximado depois da tabela |
-| **Comprimento da linha (cm)** | 260 | 20 a 260. Em 260 ela vai até a tabela |
+| **Comprimento da linha (cm)** | 260 | 20 a 260. Em 260 ela vai até a tabela. Mais curta, ela vai sumindo se não encostar em nada; se encostar, fica firme até ali |
 | **Linha depois da tabela (cm)** | 60 | 20 a 200 |
 | **Grossura da linha (%)** | 100 | 30 a 200 |
 | **Transparência da linha (%)** | 76 | 0 a 94. Menos deixa mais forte |

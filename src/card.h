@@ -6,7 +6,7 @@
 #include "settings.h"
 namespace card {
 using namespace ink;
-enum Kind { NOTHING, BET, RESULT, SCORE };
+enum Kind { NOTHING, BET, RESULT, SCORE, SHORT };  // SHORT: the result without a bigger bet
 struct Content {  // everything a card shows; it is only drawn again when this changes
     int kind = NOTHING, times = 0, turn = -1;  // turn: 0 you, 1 the opponent, -1 unknown
     int group = 0;                             // yours: 0 open table, 1 solids, 2 stripes, -1 unknown
@@ -20,10 +20,11 @@ Content g_face;
 ULONGLONG g_when = 0;
 std::atomic<ULONGLONG> g_seen{0};  // last time the bet card was really drawn
 std::atomic<ULONGLONG> g_hint{0};  // last time LT was held while aiming (camera.h)
+std::atomic<ULONGLONG> g_hintSeen{0};  // last time the camera buttons were drawn
 void show(const Content& f) { std::lock_guard<std::mutex> lock(g_mx); g_face = f; g_when = GetTickCount64(); }
 
 float widthOf(int kind) { return kind == SCORE ? 420.f : 580.f; }
-float heightOf(int kind) { return kind == BET ? 370.f : kind == RESULT ? 288.f : 262.f; }
+float heightOf(int kind) { return kind == BET ? 370.f : kind == RESULT ? 288.f : kind == SHORT ? 235.f : 262.f; }
 std::wstring money(int64_t v, bool sign) { wchar_t t[32]; swprintf_s(t, L"%s$%lld", !sign || !v ? L"" : v < 0 ? L"-" : L"+", static_cast<long long>(v < 0 ? -v : v)); return t; }
 const wchar_t* T(int t, const Sheet& s) { return lang::text(t, s.language); }
 
@@ -58,9 +59,9 @@ void bet(Sheet& s, const Content& f) {
     s.text(left, x, 346.5f, 29, LIGHT, FROM, 0, a * k); roundButton(s, 546, 336, L"A"); s.text(right, 519, 346.5f, 29, LIGHT, UNTIL, 0, b * k);
 }
 void result(Sheet& s, const Content& f) {
-    top(s, lang::POOL, f.won ? lang::WON : lang::LOST); s.middle(96, 220, 580); s.dark(220, 288, 580);
-    line(s, 145, lang::TABLE_STAKE, money(f.stake, true)); line(s, 198, lang::BIGGER_BET, money(f.extra, true));
-    const float w = s.text(money(f.stake + f.extra, true), 562, 267, 40, f.won ? GREEN : RED, UNTIL); s.text(T(lang::TOTAL, s), 18, 267, 36, WHITE, FROM, 0, 562 - w - 40);
+    top(s, lang::POOL, f.won ? lang::WON : lang::LOST); const float up = f.kind == SHORT ? 53.f : 0.f; s.middle(96, 220 - up, 580); s.dark(220 - up, 288 - up, 580);
+    line(s, 145, lang::TABLE_STAKE, money(f.stake, true)); if (!up) line(s, 198, lang::BIGGER_BET, money(f.extra, true));
+    const float w = s.text(money(f.stake + f.extra, true), 562, 267 - up, 40, f.won ? GREEN : RED, UNTIL); s.text(T(lang::TOTAL, s), 18, 267 - up, 36, WHITE, FROM, 0, 562 - w - 40);
 }
 void score(Sheet& s, const Content& f) {
     s.dark(0, 54, 420); s.middle(54, 262, 420); float w = 0;
@@ -121,13 +122,13 @@ void paint(const vise_draw_api_v1* d) {
     static Sheet s; static Content last; static float lastE = 0, lastU = 0, hintW = 0; static int lastL = -1, hintL = -1; const int l = shared_menu::language(); const float vw = d->viewport_width, vh = d->viewport_height;
     if (f.kind != NOTHING) {
         float x, y, e; place(f.kind, vw, vh, x, y, e); const float raster = std::min(e, 1.74f); const bool fresh = !g_card.id || !(f == last) || e != lastE || l != lastL;  // images go up to 1024 pixels
-        if (fresh) { s.clear(widthOf(f.kind), heightOf(f.kind), raster, l); f.kind == BET ? bet(s, f) : f.kind == RESULT ? result(s, f) : score(s, f); last = f; lastE = e; lastL = l; }
+        if (fresh) { s.clear(widthOf(f.kind), heightOf(f.kind), raster, l); f.kind == BET ? bet(s, f) : f.kind == SCORE ? score(s, f) : result(s, f); last = f; lastE = e; lastL = l; }
         if (put(d, g_card, fresh ? &s : nullptr, x, y, e / raster)) { g_failures = 0; if (f.kind == BET) g_seen = GetTickCount64(); } else { ++g_failures; giveBack(d, g_card); }
     }
-    if (hint) {  // above the game's own two lines (1313 and 1382.75 on a 1440 line screen), with room for one more
+    if (hint) {  // above the game's own two lines (1313 and 1382.75 on a 1440 line screen), one step above them
         const float u = std::min(vh / 1440, vw / 2560), raster = std::min(u, 1.74f), edge = vw / 2 + core::hudWidth(vw, vh) / 2; const bool fresh = !g_hints.id || u != lastU || l != hintL;
         if (fresh) { s.clear(1, 1, raster, l); hintW = hintWidth(s); s.clear(hintW, 114, raster, l); hints(s, hintW); lastU = u; hintL = l; }
-        if (put(d, g_hints, fresh ? &s : nullptr, edge - (71.7f + hintW - 22) * u, vh - 357 * u, u / raster)) g_failures = 0; else { ++g_failures; giveBack(d, g_hints); }
+        if (put(d, g_hints, fresh ? &s : nullptr, edge - (71.7f + hintW - 22) * u, vh - 287.5f * u, u / raster)) { g_failures = 0; g_hintSeen = GetTickCount64(); } else { ++g_failures; giveBack(d, g_hints); }
     }
 }
 bool paintSafely(const vise_draw_api_v1* d) { __try { paint(d); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }

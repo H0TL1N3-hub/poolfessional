@@ -45,7 +45,9 @@ Letting go of LT or taking the shot also goes back to the game's camera.
 The table charges and shows its own stake, as always. The mod only adds the difference, to your wallet or out of it, when the match ends.
 
 - **Without pressing A,** the first shot starts a normal match, for the table's stake only.
+- **If the opponent breaks,** the card comes at your first turn, and you can confirm until your first shot.
 - You never bet more than you have in your wallet.
+- The result comes a moment after the match ends. If the prize or the stake comes in late, after the game says you lost, what the mod took goes back.
 - If the match is abandoned, or the game gives the stake back, the mod changes nothing.
 
 ## Settings
@@ -58,10 +60,10 @@ Everything is in **Start > MODS**, and changes are saved at once.
 | **Bet** | 10x | 2x, 5x, 10x, 25x or 100x the table's stake |
 | **Change the bet with the D-pad** | On | Off: the bet is changed only in the menu |
 | **Scoreboard** | On | The scoreboard during the match |
-| **Result card** | On | The card at the end of a match with a confirmed bet |
+| **Result card** | On | What you won or lost, at the end of the match. Shown only with Bigger bet on |
 | **Object ball line** | On | The path of the ball you are about to hit |
 | **Go on after the cushion** | On | A fainter stripe with the rough path after the cushion |
-| **Line length (cm)** | 260 | 20 to 260. At 260 it reaches the cushion |
+| **Line length (cm)** | 260 | 20 to 260. At 260 it always reaches the cushion. Shorter, it fades out if it hits nothing; if it hits something, it stays firm up to there |
 | **Line after the cushion (cm)** | 60 | 20 to 200 |
 | **Line width (%)** | 100 | 30 to 200 |
 | **Line transparency (%)** | 76 | 0 to 94. Less is stronger |
