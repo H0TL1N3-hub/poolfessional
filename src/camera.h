@@ -63,9 +63,10 @@ void place(const table::Table& m) {
 enum Reason { OPENED, NO_TABLE, NO_PAD, MENU, LT_UP, DPAD, LT_SHORT, NO_CUE_BALL, NOT_MADE, BAD_PLACE, NO_HINTS };
 int g_why = OPENED;  // only for the log: why the view asked for is not on the screen in this frame
 const uint8_t* g_yours = nullptr;  // the table, when it is your turn and the balls are still (match.h)
+WORD button(int v) { return on(CAMERA_BUTTONS) ? (v ? core::LB : core::RB) : v ? core::X : core::B; }
 void step(float dt) {
     g_why = OPENED;
-    constexpr WORD kButtons[] = {core::B, core::X};
+    const WORD kButtons[] = {button(0), button(1)};
     const uint8_t* s = table::aiming(); core::Pad c;
     const bool free = s && !core::viseMenuOpen() && !shared_menu::g_open, read = free && core::readPad(c), aim = read && c.lt > 30;
     g_aimed = aim ? g_aimed + dt : 0; g_ready = free ? g_ready + dt : 0;
@@ -102,7 +103,7 @@ void step(float dt) {
 // says what was in the way.
 struct Watch { bool active, opened, b, x, dpad, hints; int why, block, lt, aiming, cue; float time, blocked, fine, quiet; };
 void watch(float dt) {
-    static Watch o; static bool held[2], padSeen = false; constexpr WORD kButtons[] = {core::B, core::X};
+    static Watch o; static bool held[2], padSeen = false; const WORD kButtons[] = {button(0), button(1)};
     const uint8_t* const t = table::listed(g_yours) ? g_yours : table::withCue();
     core::Pad c{}; const bool counts = on(CAMERA) && t, read = counts && core::readPad(c);
     if (!read) c = core::Pad{};
@@ -130,7 +131,7 @@ void watch(float dt) {
     if (!q) return;
     static const char* const n[] = {"", "table not found", "controller not read", "a menu was open", "LT not held", "D-pad held", "LT released before 0.3 s", "cue ball not on the table", "the game did not make the camera", "cue or table in an impossible place", "camera buttons not drawn"};
     static const char* const w[] = {"no", "yes"};
-    core::log("camera: did not open: %s; table DC %d DE %d, LT %d, B %s, X %s, D-pad %s, buttons shown %s, aim of %.1f s", n[q], o.aiming, o.cue, o.lt, w[o.b], w[o.x], w[o.dpad], w[o.hints], o.time);
+    core::log("camera: did not open: %s; table DC %d DE %d, LT %d, B %s, X %s, D-pad %s, buttons shown %s, aim of %.1f s%s", n[q], o.aiming, o.cue, o.lt, w[o.b], w[o.x], w[o.dpad], w[o.hints], o.time, on(CAMERA_BUTTONS) ? " (RB and LB in place of B and X)" : "");
 }
 void watchSafely(float dt) { static bool error = false; if (error) return; __try { watch(dt); } __except (EXCEPTION_EXECUTE_HANDLER) { error = true; } }
 bool stepSafely(float dt) { __try { step(dt); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }

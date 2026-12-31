@@ -38,7 +38,7 @@ Tudo pode ser ajustado ou desligado. Nenhum arquivo do jogo é tocado.
 | Mirando | **,** (vírgula) | Câmera mais alta, pelo teclado. De novo: volta para a do jogo |
 | Mirando | **.** (ponto) | Câmera de cima da mesa, pelo teclado. De novo: volta para a do jogo |
 
-As duas teclas podem ser trocadas no `Poolfessional.ini` (`high_key` e `top_key`).
+**Botões das câmeras**, nos ajustes, troca o X pelo **LB** e o B pelo **RB**. As duas teclas podem ser trocadas no `Poolfessional.ini` (`high_key` e `top_key`).
 
 Soltar o LT ou dar a tacada também volta para a câmera do jogo.
 
@@ -69,6 +69,7 @@ Fica tudo em **Start > MODS**, e as mudanças são salvas na hora. **Page Down**
 | **Grossura da linha (%)** | 100 | 30 a 200 |
 | **Transparência da linha (%)** | 76 | 0 a 94. Menos deixa mais forte |
 | **Câmeras extras** | Ligadas | As câmeras do B e do X |
+| **Botões das câmeras** | X / B | LB / RB se o B ou o X fizer outra coisa no seu jogo |
 | **Altura a mais (cm)** | 40 | Câmera mais alta: 10 a 150 |
 | **Distância a mais (cm)** | 0 | Câmera mais alta: -50 a 100 |
 | **Inclinação da câmera (graus)** | 0 | Câmera mais alta: -10 a 10 |

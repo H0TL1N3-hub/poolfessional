@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2 (2026-12-31)
+
+- New setting, **Camera buttons**: LB in place of X and RB in place of B, for when one of those does something else in your game.
+
 ## 1.0.1 (2026-12-31)
 
 - A key for each camera: comma for the higher one and period for the one above the table, while you aim. No controller needed. They can be changed in `Poolfessional.ini` (`high_key`, `top_key`).

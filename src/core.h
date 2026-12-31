@@ -126,7 +126,7 @@ float hudWidth(float w, float h) { return wideHud() ? w : std::min(w, h * 16 / 9
 
 // ---- controller: asks for the four pads every 2 s at most, because asking for one that is not there is slow ----
 struct Pad { DWORD packet; WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; };  // XINPUT_STATE
-enum : WORD { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, A = 0x1000, B = 0x2000, X = 0x4000 };
+enum : WORD { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, LB = 0x100, RB = 0x200, A = 0x1000, B = 0x2000, X = 0x4000 };
 // Which library has the controller depends on the launcher. The ones already loaded by the game come first; the one of Windows is loaded only when there is none.
 using ReadXInput = DWORD(WINAPI*)(DWORD, Pad*);
 constexpr const wchar_t* kXInput[] = {L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll"};

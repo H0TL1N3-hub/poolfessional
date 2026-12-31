@@ -38,7 +38,7 @@ Everything can be adjusted or turned off. No game file is touched.
 | Aiming | **,** (comma) | Higher camera, from the keyboard. Again: back to the game's |
 | Aiming | **.** (period) | Camera above the table, from the keyboard. Again: back to the game's |
 
-You can change the two keys in `Poolfessional.ini` (`high_key` and `top_key`).
+**Camera buttons**, in the settings, changes X to **LB** and B to **RB**. You can change the two keys in `Poolfessional.ini` (`high_key` and `top_key`).
 
 Letting go of LT or taking the shot also goes back to the game's camera.
 
@@ -69,6 +69,7 @@ Everything is in **Start > MODS**, and changes are saved at once. **Page Down** 
 | **Line width (%)** | 100 | 30 to 200 |
 | **Line transparency (%)** | 76 | 0 to 94. Less is stronger |
 | **Extra cameras** | On | The B and X cameras |
+| **Camera buttons** | X / B | LB / RB if B or X does something else in your game |
 | **Extra height (cm)** | 40 | Higher camera: 10 to 150 |
 | **Extra distance (cm)** | 0 | Higher camera: -50 to 100 |
 | **Camera tilt (degrees)** | 0 | Higher camera: -10 to 10 |
