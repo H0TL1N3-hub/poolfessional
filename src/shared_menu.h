@@ -735,12 +735,19 @@ inline std::wstring entryName() {
 }
 inline bool addEntry() {
     static bool looked = false; if (!looked) { looked = true; findInput(); }
-    char label[256]{}; WideCharToMultiByte(CP_UTF8, 0, entryName().c_str(), -1, label, 255, nullptr, nullptr);
-    vise_pause_entry_desc_v1 p{}; p.size = sizeof p; p.flags = VISE_PAUSE_ENTRY_FLAG_TOP_LEVEL; p.label = {label, strlen(label)}; p.on_select = onSelect; p.on_command = onCommand;
-    const auto* h = g_me.host;
-    auto s = h->register_pause_entry(h->ctx, &p, &g_entry);
-    if (s != VISE_OK) { p.flags = 0; s = h->register_pause_entry(h->ctx, &p, &g_entry); say(s == VISE_OK ? "page: listed under VISE Plugins" : "page: VISE refused the entry (%d)", int(s)); }
-    else say("page: \"%s\" is in the Start menu", label);
+    const auto* h = g_me.host; wchar_t a[900]; const bool titled = callTitle(*g_me.section, kCodes[language()], a) && a[0];
+    vise_status_t s = VISE_OK;
+    for (const std::wstring& name : {entryName(), std::wstring(L"HOTLINE MODS"), std::wstring(titled ? a : L"")}) {  // VISE refuses a name that another mod already uses
+        char label[256]{}; if (name.empty()) continue;
+        WideCharToMultiByte(CP_UTF8, 0, name.c_str(), -1, label, 255, nullptr, nullptr);
+        vise_pause_entry_desc_v1 p{}; p.size = sizeof p; p.flags = VISE_PAUSE_ENTRY_FLAG_TOP_LEVEL; p.label = {label, strlen(label)}; p.on_select = onSelect; p.on_command = onCommand;
+        s = h->register_pause_entry(h->ctx, &p, &g_entry);
+        if (s == VISE_OK) { say("page: \"%s\" is in the Start menu", label); break; }
+        p.flags = 0;  // no free row: the list of VISE
+        if (s != VISE_ERR_ALREADY_REGISTERED && (s = h->register_pause_entry(h->ctx, &p, &g_entry)) == VISE_OK) { say("page: \"%s\" is listed under VISE Plugins", label); break; }
+        say("page: VISE refused \"%s\" (%d)", label, int(s));
+        if (s != VISE_ERR_ALREADY_REGISTERED) break;
+    }
     return g_hasEntry = s == VISE_OK;
 }
 inline bool native(uint64_t hash, uint32_t& v) {
