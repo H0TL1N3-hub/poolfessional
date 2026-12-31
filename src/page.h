@@ -20,7 +20,7 @@ const hm_section_v1 kSection = {sizeof(hm_section_v1), 0, MOD_ID, nullptr,
         return i != settings::VALUE || v < 0 || v >= settings::VALUES ? nullptr : v ? t[v] : lang::text(lang::OFF, lang::find(code)); }};
 void start() {
     shared_menu::Options o; o.host = core::g_host; o.section = &kSection; o.log = [](const char* t) { core::log("%s", t); };
-    o.row = core::readInt(L"page", L"start_row", 1, 0, 1) != 0; o.label = core::readText(L"page", L"menu_label", L"");
+    o.row = core::readInt(L"page", L"start_row", 1, 0, 1) != 0; o.label = core::readText(L"page", L"menu_label", L""); o.key = core::readText(L"page", L"open_key", L"PageDown");
     shared_menu::start(o);
 }
 }  // namespace page

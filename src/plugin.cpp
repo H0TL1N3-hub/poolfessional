@@ -1,4 +1,5 @@
 // POOLFESSIONAL: a better game of pool in GTA VI on PC, as a VISE plugin. MIT licence, see LICENSE and THIRD_PARTY.md.
+#include "climb.h"
 #include "match.h"
 #include "page.h"
 
@@ -15,7 +16,7 @@ void frame(double dt) {
     shared_menu::tick(dt);
     if (g_phase != 1 || !core::findPlayer()) { core::g_refused = false; return; }
     core::g_refused = false;
-    table::tick(dt); bet::tick(dt); match::tick(dt); camera::tick(dt);
+    table::tick(dt); bet::tick(dt); match::tick(dt); camera::tick(dt); climb::tick(dt);
 }
 bool frameSafely(double dt) { __try { frame(dt); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
 void VISE_CALL onTick(void*, double dt) {
@@ -39,7 +40,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
 VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     host->unregister_tick(host->ctx, g_tick);
     if (g_hasHud) host->unregister_hud(host->ctx, g_hud);
-    if (g_phase == 1) releaseCamera();
+    if (g_phase == 1) { releaseCamera(); climb::stop(); }
     bet::stop(); shared_menu::stop(); card::stop(); core::stopWriter();
 }
 BOOL WINAPI DllMain(HINSTANCE self, DWORD why, void*) {

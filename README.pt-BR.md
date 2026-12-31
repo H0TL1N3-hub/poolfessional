@@ -51,7 +51,7 @@ A mesa cobra e mostra o valor dela, como sempre. O valor que você escolhe é o 
 
 ## Opções
 
-Fica tudo em **Start > MODS**, e as mudanças são salvas na hora.
+Fica tudo em **Start > MODS**, e as mudanças são salvas na hora. **Page Down** abre a mesma página a qualquer momento, mesmo que MODS não apareça no menu Start. Se você abrir jogando, o jogo continua rodando atrás da página.
 
 | Opção | Padrão | O que muda |
 |---|---|---|

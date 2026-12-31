@@ -51,7 +51,7 @@ The table charges and shows its own stake, as always. The value you choose is th
 
 ## Settings
 
-Everything is in **Start > MODS**, and changes are saved at once.
+Everything is in **Start > MODS**, and changes are saved at once. **Page Down** opens the same page at any time, even when MODS is not in the Start menu. While you play, the game keeps running behind the page.
 
 | Setting | Default | What it changes |
 |---|---|---|

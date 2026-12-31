@@ -42,7 +42,7 @@ void show(int view, uint64_t at, uint64_t z, uint64_t pitch, uint64_t yaw, float
     g_cam = uint32_t(call(game::CREATE_CAM, {shared_menu::hash("DEFAULT_SCRIPTED_CAMERA"), at, z, pitch, yaw, bits(fov), 1, 2}));
     if (!g_cam) { g_wanted = NONE; core::log("camera: the game did not make the camera"); return; }
     g_made = view; g_fovNow = fov;
-    if (view == ABOVE) call(game::SET_CAM_NEAR_CLIP, {g_cam, bits(1.4f)});  // starts to draw below the lamp
+    if (view == ABOVE) call(game::SET_CAM_NEAR_CLIP, {g_cam, bits(1.85f)});  // starts to draw 40 cm above the cloth, below the lamp (some hang low)
     call(game::SET_CAM_ACTIVE, {g_cam, 1}); call(game::RENDER_SCRIPT_CAMS, {1, 1, 300, 1, 0, 0});
 }
 float zoomed(float fov) { const int z = get(CAMERA_ZOOM); return z == 100 ? fov : 2 * std::atan(std::tan(fov * 0.00872664626f) * 100 / z) * 57.2957795f; }

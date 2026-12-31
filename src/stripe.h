@@ -14,7 +14,7 @@ constexpr double AFTER_START = 0.8, SOFT = 0.20;                 // after the cu
 constexpr double DOT = 0.55 / 0.24;                              // the mark where it lands, against the stripe
 constexpr double LEAST = 5, LIFT = 0.001, NEAR_ = 0.04;           // narrowest stripe, in pixels of a 1440 line screen; metres above the cloth; metres from the eye
 constexpr double SLANT = 6;                                     // how far one shade may lean, in pixels, before the stripe is drawn in several lanes
-constexpr float RED = 1, GREEN = 0.9f, BLUE = 0.7f;
+constexpr float RED = 0.98f, GREEN = 0.99f, BLUE = 1;
 
 struct V { double x, y; };
 struct Eye { double p[3][4]; double unit = 0; bool ok = false; };  // from the table, in metres, to the screen, 0 to 1. unit: turns its depth into metres

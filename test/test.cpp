@@ -15,6 +15,7 @@ static uint8_t *gb, *sim, *heapOld, *heapNew; static uint32_t g_language = 0x086
 static int64_t cash = 1000; static bool walletBusy = false; static void* endHook = nullptr; static int ends = 0, hookResult = VISE_OK; static void realEnd(void*) { ++ends; }
 static double view[12] = {.5, 0, 0, .5, 0, .25, 0, .5, 0, 0, 0, 1};  // from the table, in metres, to the screen
 struct V2 { float x, y; };
+static bool noClimb = false; static int climbCalls = 0;
 static int cam = 0, made = 0, gone = 0, rendering = 0; static float camAt[3], camRot[3], camFov, camClip, gameCam[3], gameRot[3]; static bool refuseCam = false, noCam = false; static int menuOpen = 0; static bool noFocus = false; static uint32_t build = game::kTimestamp;
 static float fl(uint64_t v) { float f; memcpy(&f, &v, 4); return f; }
 static uint64_t pair(float a, float b) { float f[2] = {a, b}; uint64_t v; memcpy(&v, f, 8); return v; }
@@ -23,6 +24,8 @@ static vise_status_t VISE_CALL invoke(void*, uint64_t h, vise_native_ctx_v1* c) 
     switch (h) {
     case 0xCA54: n(2); if (a[0] != game::WALLET) ++g_errors; if (walletBusy) { r[0] = ~0ull; return VISE_OK; } cash = std::max<int64_t>(0, cash + int64_t(a[1])); r[0] = uint64_t(cash); return VISE_OK;
     case game::PLAYER_PED_ID: r[0] = PED_A; r[1] = PED_B; return VISE_OK; case game::DOES_ENTITY_EXIST: n(2); r[0] = 1; return VISE_OK;
+    case 0x6F9A64F38E2B40A7: case 0x20D007B80AB8D37F: case 0xAD6886E212DF34E0: case 0x7030AF245D52AA90: case 0x7D0DA88AD501AD08: r[0] = 0; return VISE_OK;  // loading, faded out, switching, phone: no
+    case game::GET_PED_CONFIG_FLAG: n(3); if (a[2] != 528) ++g_errors; r[0] = noClimb; return VISE_OK; case game::SET_PED_CONFIG_FLAG: n(4); if (a[0] != PED_A || a[1] != PED_B || a[2] != 528) ++g_errors; noClimb = a[3] != 0; ++climbCalls; return VISE_OK;
     case 0x397CA033246E825A: r[0] = g_language; return VISE_OK; case 0x582C0998B0981713: r[0] = 1; return VISE_OK;
     case game::GET_ENTITY_COORDS: n(3); if (a[0] != PED_A || a[1] != PED_B) ++g_errors; r[0] = pair(g_ped[0], g_ped[1]); return VISE_OK;
     case game::WORLD_TO_SCREEN: { n(4); const double q[4] = {fl(a[0] >> 32) + 5277., -(fl(a[0]) + 2251.), fl(a[1]) - double(3.7f), 1}; if (q[2] < -.01 || q[2] > 1.1) ++g_errors; double v[3] = {}; for (int i = 0; i < 12; ++i) v[i / 4] += view[i] * q[i % 4];
@@ -230,7 +233,7 @@ static void lines() {
 static void cameras() { made = 0;
     puts("-- the cameras"); using namespace settings; setTo(SCORE, 0); for (int i = 0; i < 16; ++i) put(i, 0, 0, false); put(0, 0, 0); put(3, 0, .5f); heading(-90); cue(true);
     const int B = core::B, X = core::X; const auto near_ = [](float a, float b) { return std::fabs(a - b) < .012f; }; const auto high = [&](float up = 1.15f) { return rendering && near_(camAt[2] - 3.7f, up); }; const auto lt = [&](int v) { g_trigger(v); run(v ? .5 : .1); };
-    const auto above = [&] { return rendering && near_(camAt[0], -2251) && near_(camAt[1], -5277) && near_(camAt[2] - 3.7f, 2.25f) && near_(camRot[0], -1.5707f) && std::fabs(camFov - 48) < .01f && camClip == 1.4f; };
+    const auto above = [&] { return rendering && near_(camAt[0], -2251) && near_(camAt[1], -5277) && near_(camAt[2] - 3.7f, 2.25f) && near_(camRot[0], -1.5707f) && std::fabs(camFov - 48) < .01f && camClip == 1.85f; };
     gameCam[0] = -2251 + 1.5f; gameCam[1] = -5277; gameCam[2] = 3.7f + .75f; gameRot[0] = -std::atan2(.75f, 2.f); Sleep(820);
     quick(B); ok("without LT nothing happens", !made); lt(255); ok("LT alone does nothing", !made); quick(B); ok("B: 40 cm higher, as far as the game's", made == 1 && high() && near_(camAt[0] + 2251, 1.5f) && camFov == 55); ok("looking at the same point", near_(camRot[0], -std::atan2(1.15f, 2.f)) && near_(camRot[2], 1.5708f));
     heading(180); run(.1); ok("follows the cue", near_(camAt[0], -2251) && near_(camAt[1] + 5277, -1.5f)); heading(-90); setTo(CAMERA_HEIGHT, 70); run(.1); ok("height changes at once", high(1.45f) && made == 1); setTo(CAMERA_HEIGHT, 40); run(5); ok("stays without holding B", high());
@@ -254,6 +257,8 @@ static void cameras() { made = 0;
     lt(0); run(1); n0 = logged("did not open: LT not held"); quick(B); run(1); ok("record: B without LT", logged("did not open: LT not held") == n0 + 1);
     n0 = logged("did not open: controller not read"); g_unplug(1); run(4); g_unplug(0); Sleep(2100); run(2); ok("record: controller not read, once", logged("did not open: controller not read") == n0 + 1);
     n0 = logged(T); lt(255); quick(B); cue(false); run(4); lt(0); run(1); cue(true); run(1); ok("record: LT held after the shot, nothing written", logged(T) == n0 && !rendering);
+    cue(false); run(3); ok("no cue in your hand: you can climb as usual", !noClimb); { const int c0 = climbCalls; cue(true); run(3); ok("cue in your hand: no climbing the table, asked once", noClimb && climbCalls == c0 + 1); cue(false); run(.5); ok("the cue is gone for a moment: still off", noClimb); run(2); ok("the cue is put down: climbing is back", !noClimb && climbCalls == c0 + 2);
+      noClimb = true; cue(true); run(2); cue(false); run(3); ok("already off by the game: left alone", noClimb && climbCalls == c0 + 2); noClimb = false; }
     cue(false); run(200); setTo(SCORE, 1);
 }
 // The opponent breaks: the table charges, the balls are racked, and the cue is never in your hand

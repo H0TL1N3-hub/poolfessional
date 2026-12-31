@@ -1,5 +1,5 @@
-// One MODS page in the Start menu for every mod that includes this file. The mods find each other when the game starts; one of them puts the entry
-// in the Start menu and draws the page, the others only hand over their settings. Needs vise.h, user32.lib and gdi32.lib, and
+// One MODS page in the Start menu for every mod that includes this file, which a key (Page Down) also opens. The mods find each other when the game starts;
+// one of them puts the entry in the Start menu and draws the page, the others only hand over their settings. Needs vise.h, user32.lib and gdi32.lib, and
 // shared_menu.rc in the resources of the plugin, for its fonts. Include it in one .cpp of each plugin. How to use it: docs/shared-menu.md. MIT licence, see LICENSE.
 #pragma once
 #ifndef NOMINMAX
@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <map>
 #include <string>
 #include <utility>
@@ -25,6 +26,7 @@
 // ================================================================================================================================
 extern "C" {
 enum { HM_TOGGLE = 0, HM_SLIDER = 1, HM_LIST = 2 };  // hm_item_v1::kind. A toggle goes from 0 to 1; a list goes round from hi to lo
+enum { HM_BY_KEY = 0x100 };                          // hm_slot_v1::key: this mod can open the page by key, its own or the one of any other mod
 enum { HM_BUSY = 1, HM_LOCKED = 2 };                 // hm_section_v1::state: another mod controls this, changes have no effect; cannot be changed for now, "help" says why
 struct hm_item_v1 {
     uint32_t size, kind;
@@ -50,18 +52,18 @@ struct hm_slot_v1 {
     HMODULE module;
     uint64_t token;
     const hm_section_v1* section;
-    uint32_t can_host, _pad;
+    uint32_t can_host, key;                          // key: HM_BY_KEY + the virtual key that opens the page. Was padding up to renderer 2, always 0
     char id[32];
 };
 struct hm_registry_v1 {                              // one per process, in memory that belongs to no mod; never freed
-    uint32_t size, slot_size, slots, _pad;
+    uint32_t size, slot_size, slots, open;           // open: the token of the mod with the page on screen, 0 = nobody. Was padding up to renderer 2
     SRWLOCK lock;                                    // shared while calling into a section, exclusive to change anything here
     uint64_t next_token, host;                       // host: the token of the mod that has the entry, 0 = nobody
     hm_slot_v1 slot[16];
 };
 }  // extern "C"
 #ifndef SHARED_MENU_RENDERER
-#define SHARED_MENU_RENDERER 2                       // raise it when the page gets better: the newest one is the one that draws
+#define SHARED_MENU_RENDERER 3                       // raise it when the page gets better: the newest one is the one that draws
 #endif
 
 namespace shared_menu {
@@ -133,6 +135,7 @@ struct Options {
     const hm_section_v1* section = nullptr;    // must live as long as the plugin
     bool row = true;                           // false: never put an entry in the Start menu, only offer the settings to the others
     std::wstring label;                        // name of the entry; empty = MODS
+    std::wstring key = L"PageDown";            // opens and closes the page, with or without the entry; "0" = none. Names: kKeyNames
     void (*log)(const char*) = nullptr;
 };
 inline Options g_me;
@@ -176,7 +179,7 @@ inline void sweep() {  // with the lock: forget mods that went away without sayi
     for (uint32_t i = 0; i < g_reg->slots; ++i) { auto& s = slotAt(i); if (s.used && !alive(s)) { if (g_reg->host == s.token) g_reg->host = 0; s.used = 0; } }
 }
 inline hm_slot_v1* mine() { for (uint32_t i = 0; g_token && i < g_reg->slots; ++i) if (slotAt(i).used && slotAt(i).token == g_token) return &slotAt(i); return nullptr; }
-inline void join(bool canHost) {
+inline void join(bool canHost, uint32_t key) {
     HMODULE self = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(g_me.section), &self)) return;
     const Alone lock(g_reg);
@@ -184,7 +187,7 @@ inline void join(bool canHost) {
     hm_slot_v1* free = nullptr;
     for (uint32_t i = 0; i < g_reg->slots; ++i) { auto& s = slotAt(i); if (!s.used) { if (!free) free = &s; } else if (!strncmp(s.id, g_me.section->id, 31)) { say("menu: %s is already loaded from another file; this copy stays out of the menu", s.id); return; } }
     if (!free) { say("menu: no room left"); return; }
-    *free = {}; free->renderer = SHARED_MENU_RENDERER; free->module = self; free->section = g_me.section; free->can_host = canHost;
+    *free = {}; free->renderer = SHARED_MENU_RENDERER; free->module = self; free->section = g_me.section; free->can_host = canHost; free->key = key;
     strncpy_s(free->id, g_me.section->id, 31); free->token = g_token = g_reg->next_token++; free->used = 1;
 }
 // The newest page wins, then the first by name. Whoever has the entry keeps it until it leaves.
@@ -205,10 +208,20 @@ inline void giveUp() {  // this mod cannot have the entry; another may
     if (auto* s = mine()) s->can_host = 0;
     if (g_reg->host == g_token) g_reg->host = 0;
 }
+inline bool draws(bool& oldHost) {  // is this mod the one that answers to the keys? The host is, unless it is too old to know them
+    const Shared lock(g_reg); const hm_slot_v1 *best = nullptr, *me = mine(); oldHost = false;
+    for (uint32_t i = 0; i < g_reg->slots; ++i) {
+        const auto& s = slotAt(i); if (!s.used || !alive(s)) continue;
+        if (g_reg->open == uint32_t(s.token) && &s != me) return false;  // a page is on screen already
+        if (s.token == g_reg->host) { if (s.key) return &s == me; oldHost = true; }
+        else if (s.key && (!best || s.renderer > best->renderer || (s.renderer == best->renderer && strcmp(s.id, best->id) < 0))) best = &s;
+    }
+    return best && best == me;
+}
 inline void leave() {  // waits for a call in progress; after this nobody calls into this mod
     if (!g_reg || !g_token) return;
     const Alone lock(g_reg);
-    if (auto* s = mine()) { if (g_reg->host == g_token) g_reg->host = 0; *s = {}; }
+    if (auto* s = mine()) { if (g_reg->host == g_token) g_reg->host = 0; if (g_reg->open == uint32_t(g_token)) g_reg->open = 0; *s = {}; }
     g_token = 0;
 }
 
@@ -233,12 +246,13 @@ struct Row {
 };
 struct Tab { uint64_t token; std::string id; std::wstring title; bool operator==(const Tab& o) const { return token == o.token && title == o.title; } };
 struct View {
-    std::vector<Tab> tabs; std::vector<Row> rows; int tab = 0, row = 0, language = 0;
-    bool operator==(const View& o) const { return tab == o.tab && row == o.row && language == o.language && tabs == o.tabs && rows == o.rows; }
+    std::vector<Tab> tabs; std::vector<Row> rows; int tab = 0, row = 0, language = 0; bool keys = false;
+    bool operator==(const View& o) const { return keys == o.keys && tab == o.tab && row == o.row && language == o.language && tabs == o.tabs && rows == o.rows; }
 };
 inline View g_view;
 inline std::string g_tabId;        // the tab on screen, by mod: tabs may come and go
 inline int g_row = 0;
+inline bool g_byKeyboard = false;  // the last button came from the keyboard: the page shows its keys
 template <class F> void withSection(uint64_t token, F f) {
     const Shared lock(g_reg);
     for (uint32_t i = 0; i < g_reg->slots; ++i) {
@@ -253,7 +267,7 @@ inline std::wstring unit(const std::wstring& name) {  // "Length (cm)" is measur
     return a == name.npos || (name.back() != L')' && name.back() != L'）') || n - a > 5 ? L"" : (name[a + 1] == L'%' ? L"" : L" ") + name.substr(a + 1, n - a - 2);
 }
 inline View look() {  // asks every mod what it has now
-    View v; v.language = language(); const char* const l = kCodes[v.language]; wchar_t a[900], b[900], c[900];
+    View v; v.language = language(); v.keys = g_byKeyboard; const char* const l = kCodes[v.language]; wchar_t a[900], b[900], c[900];
     { const Shared lock(g_reg);
       for (uint32_t i = 0; i < g_reg->slots; ++i) {
           const auto& s = slotAt(i); if (!s.used) continue;
@@ -457,7 +471,7 @@ inline void drawTabs(Sheet& t, const View& v) {  // slanted, like the ones of th
     int first = 0, last = n; const auto total = [&] { float s = 0; for (int i = first; i < last; ++i) s += w[i] + 1; return s; };
     while (last - first > 1 && total() > (several ? 1110 : 1240)) { if (last - 1 > v.tab) --last; else ++first; }
     const auto shoulder = [&](float x, const wchar_t* b) { t.framed(x, 114, x + 42, 138, 8, WHITE, 255, DARK); t.text(SHOULDER, b, x + 21, 126, 1, DARK); };
-    float x = 44; if (several) { shoulder(x, L"LB"); x = 108; }
+    float x = 44; if (several) { shoulder(x, v.keys ? L"Q" : L"LB"); x = 108; }
     for (int i = first; i < last; ++i) {
         const float a = x + (i > first ? 8 : 0), b = x + w[i], c = b - (i < last - 1 ? 7 : 0), d = x; const bool on = i == v.tab;
         const auto in = [=](float px_, float py, float g) { const float k = (py - 103) / 45; return py >= 103 + g && py <= 148 - g && px_ >= a + (d - a) * k + g && px_ <= b + (c - b) * k - g; };
@@ -465,7 +479,7 @@ inline void drawTabs(Sheet& t, const View& v) {  // slanted, like the ones of th
         if (!on) t.shape(x, 103, b, 148, PLAIN, 60, [=](float px_, float py) { return in(px_, py, 0); }, [=](float px_, float py) { return in(px_, py, 1); });
         t.text(TAB, names[i], x + w[i] / 2, 126, 1, on ? DARK : WHITE, 640); x = b + 1;
     }
-    if (several) shoulder(x + 20, L"RB");
+    if (several) shoulder(x + 20, v.keys ? L"E" : L"RB");
 }
 inline void drawLeft(Sheet& t, const View& v) {
     t.clear();
@@ -501,10 +515,11 @@ inline void drawRight(Sheet& t, const Row& it, const wchar_t* const* words) {
     y = t.paragraph(BODY, words[DEFAULT] + it.shownDefault, 2455, y, LILAC, 680, 52) + 26;
     if (it.busy) t.paragraph(BODY, words[BUSY], 2455, y, AMBER, 680, 52);
 }
-inline void drawFoot(Sheet& t, const wchar_t* const* words) {
+inline void drawFoot(Sheet& t, const wchar_t* const* words, bool keys) {
     t.clear(); float x = 3390;
-    for (const auto& b : {std::pair<const wchar_t*, const wchar_t*>{words[BACK], L"B"}, {words[RESTORE], L"X"}}) {
-        t.box(x - 38, 1364, x, 1402, 19, WHITE); t.text(BUTTON, b.second, x - 19, 1383, 1, DARK);
+    for (const auto& b : {std::pair<const wchar_t*, const wchar_t*>{words[BACK], keys ? L"ESC" : L"B"}, {words[RESTORE], L"X"}}) {
+        const float w = std::max(38.f, t.width(BUTTON, b.second) + 24);
+        t.box(x - w, 1364, x, 1402, keys ? 9.f : 19.f, WHITE); t.text(BUTTON, b.second, x - w / 2, 1383, 1, DARK); x -= w - 38;
         for (int k = 0; k < 9; ++k) if (k != 4) t.text(FOOT, b.first, x - 50 + k % 3 - 1, 1383 + k / 3 - 1, 2, DARK);  // a dark edge, to read over anything
         x -= 86 + t.text(FOOT, b.first, x - 50, 1383, 2, WHITE);
     }
@@ -606,7 +621,7 @@ inline bool paint(const vise_draw_api_v1* d, bool fresh) {
     const int hw = g_left.w / 2, hh = g_left.h / 2;
     if (fresh || !g_drawn) {
         g_drawn = false; g_pen.language = g_view.language; const auto* const words = kCommon[g_view.language];
-        drawLeft(g_left, g_view); drawRight(g_right, g_view.rows[g_view.row], words); drawFoot(g_foot, words);
+        drawLeft(g_left, g_view); drawRight(g_right, g_view.rows[g_view.row], words); drawFoot(g_foot, words, g_view.keys);
         for (int k = 0; k < 4; ++k) if (!send(d, k, &g_left.px[(size_t(k / 2 * hh) * g_left.w + k % 2 * hw) * 4], hw, hh, g_left.w)) return false;
         if (!send(d, RIGHT, g_right.px.data(), g_right.w, g_right.h, g_right.w) || !send(d, FOOTER, g_foot.px.data(), g_foot.w, g_foot.h, g_foot.w)) return false;
         g_drawn = true;
@@ -630,28 +645,69 @@ struct Pad { DWORD packet; WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; };  
 inline DWORD(WINAPI* g_raw)(DWORD, Pad*) = nullptr;       // VISE's xinput: the pad as it is
 inline void(WINAPI* g_mask)(WORD) = nullptr;              // and what the game sees of it
 inline void (*g_blockKeys)(uint32_t) = nullptr;           // ViceHook, when present
-inline bool g_holding = false;
+inline void(WINAPI* g_menuMask)(WORD) = nullptr;          // the mask of VISE's own menu; only for a vise-mnk that does not look at the other one
+inline std::atomic<bool> g_holding{false};
+inline ULONGLONG g_keysFrom = 0;                          // the game loses the keyboard from here on
+inline bool g_outside = false;                            // the page opened over the running game, not over the pause menu
 inline void findInput() {
     wchar_t p[MAX_PATH]{}; const DWORD n = GetModuleFileNameW(nullptr, p, MAX_PATH);
     wchar_t* const s = n && n < MAX_PATH - 20 ? wcsrchr(p, L'\\') : nullptr;
     if (s) { wcscpy_s(s + 1, 16, L"xinput1_4.dll");
-        if (const HMODULE m = GetModuleHandleW(p)) { g_raw = reinterpret_cast<decltype(g_raw)>(GetProcAddress(m, "vise_xinput_get_raw_state")); g_mask = reinterpret_cast<decltype(g_mask)>(GetProcAddress(m, "vise_xinput_set_compat_suppress_mask")); } }
+        if (const HMODULE m = GetModuleHandleW(p)) {
+            g_raw = reinterpret_cast<decltype(g_raw)>(GetProcAddress(m, "vise_xinput_get_raw_state")); g_mask = reinterpret_cast<decltype(g_mask)>(GetProcAddress(m, "vise_xinput_set_compat_suppress_mask"));
+            if (!GetProcAddress(m, "vise_xinput_get_compat_suppress_mask") && GetModuleHandleW(L"vise-mnk.asi")) g_menuMask = reinterpret_cast<decltype(g_menuMask)>(GetProcAddress(m, "vise_xinput_set_suppress_mask"));
+        } }
     if (const HMODULE v = GetModuleHandleW(L"ViceHook.dll")) g_blockKeys = reinterpret_cast<decltype(g_blockKeys)>(GetProcAddress(v, "blockGameInput"));
     if (!g_raw || !g_mask) { g_raw = nullptr; g_mask = nullptr; say("page: VISE's controller functions were not found; the page answers to the keyboard only"); }
 }
-inline void hold() { g_holding = true; if (g_mask) g_mask(0xFFFF); if (g_blockKeys) g_blockKeys(1); }
-inline void letGo() { if (!g_holding) return; g_holding = false; if (g_mask) g_mask(0); }
-enum : uint32_t { UP = 1, DOWN = 2, LEFT = 4, RIGHTWARD = 8, KEY_LB = 0x100, KEY_RB = 0x200, KEY_A = 0x1000, KEY_B = 0x2000, KEY_X = 0x4000, NOTHING = 0xFFFFFFFF };
+inline bool menuOpen() { int32_t m = 0; return g_me.host->is_menu_open(g_me.host->ctx, &m) == VISE_OK && m; }  // VISE's own menu
+inline void hold() {  // every frame: ViceHook forgets the keyboard after each game frame, or after half a second
+    g_holding = true;
+    if (g_mask) g_mask(0xFFFF);
+    if (g_outside && g_menuMask) g_menuMask(0xFFFF);
+    if (g_blockKeys && GetTickCount64() >= g_keysFrom) g_blockKeys(g_outside ? 1 | 4 : 1);  // 4: the mouse buttons
+}
+inline void letGo() {
+    if (!g_holding.exchange(false)) return;
+    if (g_mask) g_mask(0);
+    if (g_outside && g_menuMask && !menuOpen()) g_menuMask(0);
+}
+// A key held when the page opens would come up unseen by the game, and stay pressed for a runner that follows the messages of the window.
+// So the game is told that it came up before the keyboard is taken away from it.
+inline void releaseKeys() {
+    const HWND w = GetForegroundWindow();
+    for (int k = VK_BACK; k < 0xFF; ++k) if (GetAsyncKeyState(k) & 0x8000 && !(k >= VK_SHIFT && k <= VK_MENU)) {
+        const UINT scan = MapVirtualKeyW(k, MAPVK_VK_TO_VSC_EX); const bool far_ = scan >> 8 == 0xE0 || (k >= VK_PRIOR && k <= VK_DOWN) || k == VK_INSERT || k == VK_DELETE;
+        PostMessageW(w, WM_KEYUP, k >= VK_LSHIFT && k <= VK_RMENU ? VK_SHIFT + (k - VK_LSHIFT) / 2 : k, LPARAM(0xC0000001u | (scan & 0xFF) << 16 | (far_ ? 1u << 24 : 0)));
+    }
+    g_keysFrom = GetTickCount64() + 60;
+}
+struct KeyName { const wchar_t* name; int key; };
+inline const KeyName kKeyNames[] = {{L"PageDown", VK_NEXT}, {L"PageUp", VK_PRIOR}, {L"Home", VK_HOME}, {L"End", VK_END}, {L"Insert", VK_INSERT}, {L"Delete", VK_DELETE}, {L"Pause", VK_PAUSE}, {L"ScrollLock", VK_SCROLL},
+    {L"F1", VK_F1}, {L"F2", VK_F2}, {L"F3", VK_F3}, {L"F4", VK_F4}, {L"F5", VK_F5}, {L"F6", VK_F6}, {L"F7", VK_F7}, {L"F8", VK_F8}, {L"F9", VK_F9}, {L"F10", VK_F10}, {L"F11", VK_F11}, {L"F12", VK_F12}};  // no letters: they would open it while typing
+inline int keyFrom(const std::wstring& text) {  // 0 = none, -1 = not one of these
+    std::wstring t; for (wchar_t c : text) if (c != L' ' && c != L'_' && c != L'-') t += c;
+    if (t == L"0") return 0;
+    for (const auto& k : kKeyNames) if (!_wcsicmp(t.c_str(), k.name)) return k.key;
+    return -1;
+}
+inline bool openKeyDown() {  // the key of any of the mods
+    const Shared lock(g_reg);
+    for (uint32_t i = 0; i < g_reg->slots; ++i) { const auto& s = slotAt(i); if (s.used && s.key & 0xFF && GetAsyncKeyState(s.key & 0xFF) & 0x8000) return true; }
+    return false;
+}
+enum : uint32_t { UP = 1, DOWN = 2, LEFT = 4, RIGHTWARD = 8, KEY_LB = 0x100, KEY_RB = 0x200, KEY_A = 0x1000, KEY_B = 0x2000, KEY_X = 0x4000, KEY_OPEN = 0x10000, NOTHING = 0xFFFFFFFF };
 inline Pad pad() { Pad c{}; for (DWORD i = 0; g_raw && i < 4; ++i) { if (g_raw(i, &c) == 0) return c; c = {}; } return c; }
-inline uint32_t pressed() {
-    DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-    int32_t menu = 0;
-    if (pid != GetCurrentProcessId() || (g_me.host->is_menu_open(g_me.host->ctx, &menu) == VISE_OK && menu)) return NOTHING;
-    const Pad c = pad(); uint32_t b = c.buttons & 0xF30F;
-    if (c.ly > 16000) b |= UP; if (c.ly < -16000) b |= DOWN; if (c.lx < -16000) b |= LEFT; if (c.lx > 16000) b |= RIGHTWARD;
+inline bool inFront() { DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid); return pid == GetCurrentProcessId(); }
+inline uint32_t pressed(bool sticks = true) {
+    if (!inFront() || menuOpen()) return NOTHING;
+    const Pad c = pad(); uint32_t b = c.buttons & (sticks ? 0xF30F : 0xFFFF), k = 0;
+    if (sticks) { if (c.ly > 16000) b |= UP; if (c.ly < -16000) b |= DOWN; if (c.lx < -16000) b |= LEFT; if (c.lx > 16000) b |= RIGHTWARD; }
     const struct { int key; uint32_t b; } keys[] = {{VK_UP, UP}, {VK_DOWN, DOWN}, {VK_LEFT, LEFT}, {VK_RIGHT, RIGHTWARD}, {VK_RETURN, KEY_A}, {VK_ESCAPE, KEY_B}, {VK_BACK, KEY_B}, {'X', KEY_X}, {'Q', KEY_LB}, {'E', KEY_RB}};
-    for (const auto& k : keys) if (GetAsyncKeyState(k.key) & 0x8000) b |= k.b;
-    return b;
+    for (const auto& x : keys) if (GetAsyncKeyState(x.key) & 0x8000) k |= x.b;
+    if (openKeyDown()) k |= KEY_OPEN;
+    if (b || k) g_byKeyboard = !b;
+    return b | k;
 }
 
 // ---- open and close ----
@@ -661,18 +717,50 @@ inline std::atomic<bool> g_open{false};
 inline std::atomic<ULONGLONG> g_closing{0}, g_seen{0};
 inline std::atomic<int> g_clock{-1};
 inline uint32_t g_keys = 0, g_moving = 0; inline ULONGLONG g_repeat = 0;
+inline bool g_byKey = false, g_active = false;           // opened by the key; and with the pause menu in the hands of the page
+inline std::atomic<ULONGLONG> g_ticked{0};               // last game frame: they stop in the pause menu and in most loadings
+enum : uint32_t { LOADING = 1, PHONE = 2 };
+inline std::atomic<uint32_t> g_world{LOADING};           // what the last game frames showed
 inline void close() {
     if (!g_open.exchange(false)) return;
     g_closing = GetTickCount64();
     const auto* h = g_me.host;
-    if (h->return_to_pause_entry(h->ctx, g_entry) != VISE_OK) h->set_pause_page_active(h->ctx, g_entry, 0);
+    if (!g_active) return;
+    g_active = false;
+    if (g_byKey) h->set_pause_page_active(h->ctx, g_entry, 0);  // back to wherever the player was
+    else if (h->return_to_pause_entry(h->ctx, g_entry) != VISE_OK) h->set_pause_page_active(h->ctx, g_entry, 0);
+}
+inline void begin() {
+    g_seen = GetTickCount64(); g_clock = -1; g_closing = 0; g_keys = NOTHING; g_moving = 0; g_failures = 0; g_drawn = false; g_reg->open = uint32_t(g_token);
+    g_open = true;
+}
+inline void end() { g_closing = 0; letGo(); if (g_reg && g_reg->open == uint32_t(g_token)) g_reg->open = 0; }  // the controller and the keyboard go back to the game
+inline void openByKey() {  // on the drawing thread, as everything that follows
+    static bool held = false; const bool down = openKeyDown(), fresh = down && !held; held = down;
+    bool oldHost = false;
+    if (!fresh || g_open || g_closing || !inFront() || !draws(oldHost)) return;
+    const ULONGLONG now = GetTickCount64(), ticked = g_ticked; const bool paused = now - ticked > 300; const uint32_t w = g_world;
+    const char* no = !ticked || w & LOADING ? "the game is loading" : menuOpen() ? "VISE's menu is open" : !paused && w & PHONE ? "the phone is open" : paused && oldHost ? "in the pause menu, use the entry of the other mod" : nullptr;
+    if (!no && paused && g_hasEntry) {  // the pause menu stops listening
+        const auto s = g_me.host->set_pause_page_active(g_me.host->ctx, g_entry, 1);
+        if (s == VISE_ERR_ALREADY_REGISTERED) no = "another page is open"; else g_active = s == VISE_OK;
+    }
+    if (!no && !g_active && (!g_mask || !g_blockKeys)) no = "the game would react to the same buttons (VISE's xinput1_4.dll or ViceHook.dll is missing)";
+    if (no) { say("page: the key does nothing now: %s", no); return; }
+    g_byKey = g_byKeyboard = true; g_outside = !paused; g_keysFrom = 0;
+    if (g_outside) releaseKeys();
+    begin();
+}
+inline bool interrupted() {  // over the running game, the page never stays in the way
+    if (!g_byKey) return false;
+    const ULONGLONG stopped = GetTickCount64() - g_ticked;
+    return (stopped < 300 && (!inFront() || menuOpen() || g_world & LOADING)) || (g_outside && stopped > 1500);
 }
 inline int32_t VISE_CALL onSelect(void*, vise_handle_t entry) {
     if (g_open) return 1;
     const auto s = g_me.host->set_pause_page_active(g_me.host->ctx, entry, 1);
     if (s != VISE_OK) { say("page: VISE did not open it (%d)", int(s)); return 1; }
-    g_seen = GetTickCount64(); g_clock = -1; g_closing = 0; g_keys = NOTHING; g_moving = 0; g_failures = 0; g_drawn = false;
-    g_open = true;
+    g_active = true; g_byKey = g_outside = false; begin();
     return 1;
 }
 inline int32_t VISE_CALL onCommand(void*, vise_handle_t, const vise_pause_command_v1*) { return g_open || g_closing; }  // while open, nothing reaches the game's menu
@@ -685,7 +773,7 @@ inline void input() {
     if (go) { g_moving = go; g_repeat = t + 400; }
     else if (g_moving && b & g_moving) { if (t >= g_repeat) { go = g_moving; g_repeat = t + 90; } }
     else g_moving = 0;
-    if (fresh & KEY_B) return close();
+    if (fresh & (KEY_B | KEY_OPEN)) return close();
     const int n = int(g_view.tabs.size()), rows = int(g_view.rows.size());
     if (n > 1 && fresh & (KEY_LB | KEY_RB)) { g_tabId = g_view.tabs[(g_view.tab + (fresh & KEY_RB ? 1 : n - 1)) % n].id; g_row = 0; g_scroll = 0; return; }
     const Row it = g_view.rows[g_view.row];
@@ -696,6 +784,7 @@ inline void input() {
 }
 inline void frame(const vise_draw_api_v1* d) {
     g_seen = GetTickCount64();
+    if (interrupted()) { say("page: the game needs the screen; closed"); return close(); }
     hold();
     if (g_view.rows.empty() || g_view.tabs.empty() || !g_drawn) g_view = look();
     if (g_view.rows.empty()) return close();
@@ -709,13 +798,15 @@ inline void frame(const vise_draw_api_v1* d) {
 }
 inline bool frameSafely(const vise_draw_api_v1* d) { __try { frame(d); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
 inline void VISE_CALL onDraw(void*, const vise_draw_api_v1* d) {
+    if (g_token) openByKey();
     if (g_open) {
         if (d->size < offsetof(vise_draw_api_v1, destroy_canvas) + sizeof(void*) || !d->create_canvas || !d->update_canvas || !d->draw_canvas) { say("page: this VISE cannot draw it"); close(); }
         else if (!frameSafely(d)) { say("page: error while drawing; closed"); close(); }
         if (g_open) return;
     }
     if (g_closing) {  // the B that closed the page must not reach the game
-        if (!(pad().buttons) || GetTickCount64() - g_closing > 1500) { g_closing = 0; letGo(); }
+        const uint32_t b = pressed(false);
+        if (!b || b == NOTHING || GetTickCount64() - g_closing > 1500) end();
         else hold();
     } else if (g_holding) letGo();
     if (g_image[0] || g_image[SKY]) giveBack(d);
@@ -734,7 +825,6 @@ inline std::wstring entryName() {
     return title;
 }
 inline bool addEntry() {
-    static bool looked = false; if (!looked) { looked = true; findInput(); }
     const auto* h = g_me.host; wchar_t a[900]; const bool titled = callTitle(*g_me.section, kCodes[language()], a) && a[0];
     vise_status_t s = VISE_OK;
     for (const std::wstring& name : {entryName(), std::wstring(L"HOTLINE MODS"), std::wstring(titled ? a : L"")}) {  // VISE refuses a name that another mod already uses
@@ -750,10 +840,17 @@ inline bool addEntry() {
     }
     return g_hasEntry = s == VISE_OK;
 }
-inline bool native(uint64_t hash, uint32_t& v) {
-    vise_native_ctx_v1 c{}; c.size = sizeof c;
+inline bool native(uint64_t hash, uint32_t& v, std::initializer_list<uint64_t> args = {}, uint64_t* both = nullptr) {
+    vise_native_ctx_v1 c{}; c.size = sizeof c; for (uint64_t a : args) c.args[c.arg_count++] = a;
     if (!g_me.host->invoke_native || g_me.host->invoke_native(g_me.host->ctx, hash, &c) != VISE_OK) return false;
-    v = uint32_t(c.returns[0]); return true;
+    v = uint32_t(c.returns[0]); if (both) { both[0] = c.returns[0]; both[1] = c.returns[1]; }
+    return true;
+}
+inline void lookAtWorld() {  // is there a moment to open the page by key? Questions only, nothing is changed in the game
+    const auto yes = [](uint64_t hash, std::initializer_list<uint64_t> args = {}) { uint32_t v = 0; return native(hash, v, args) && v & 0xFF; };
+    uint32_t w = yes(0x6F9A64F38E2B40A7) || yes(0x20D007B80AB8D37F) || yes(0xAD6886E212DF34E0) ? LOADING : 0, v = 0; uint64_t ped[2] = {};  // loading screen, faded out, changing characters
+    if (!w && native(0x6471F11FF69D8A77, v, {}, ped) && (ped[0] || ped[1]) && (yes(0x7030AF245D52AA90, {ped[0], ped[1]}) || yes(0x7D0DA88AD501AD08, {ped[0], ped[1], 0}))) w = PHONE;
+    g_world = w;
 }
 
 // ================================================================================================================================
@@ -762,27 +859,37 @@ inline bool native(uint64_t hash, uint32_t& v) {
 inline void start(const Options& o) {  // from vise_plugin_init
     g_me = o; g_print = o.log;
     const auto* h = o.host;
-    const bool can = h->abi_minor >= 10 && h->size >= offsetof(vise_host_api_v1, return_to_pause_entry) + sizeof(void*) && h->register_pause_entry && h->unregister_pause_entry && h->set_pause_page_active && h->return_to_pause_entry && h->register_hud && h->unregister_hud;
-    if (!can) say("page: this VISE has no pause pages; use the settings file");
+    const bool screen = h->size >= offsetof(vise_host_api_v1, unregister_hud) + sizeof(void*) && h->register_hud && h->unregister_hud && h->is_menu_open;
+    const bool can = screen && h->abi_minor >= 10 && h->size >= offsetof(vise_host_api_v1, return_to_pause_entry) + sizeof(void*) && h->register_pause_entry && h->unregister_pause_entry && h->set_pause_page_active && h->return_to_pause_entry;
+    if (!can) say("page: this VISE has no pause pages; only the key opens it");
     else if (!o.row) say("page: no entry of its own in the Start menu");
-    g_canHost = can && o.row;
-    if (g_canHost) g_canHost = g_hasHud = h->register_hud(h->ctx, onDraw, nullptr, &g_hud) == VISE_OK;
+    g_hasHud = screen && h->register_hud(h->ctx, onDraw, nullptr, &g_hud) == VISE_OK;
+    if (!g_hasHud) say("page: this VISE does not let mods draw; use the settings file");
+    g_canHost = can && o.row && g_hasHud;
+    int key = keyFrom(o.key);
+    if (key < 0) { char t[64]{}; WideCharToMultiByte(CP_UTF8, 0, o.key.c_str(), -1, t, 63, nullptr, nullptr); say("page: \"%s\" is not a key it knows; using PageDown", t); key = VK_NEXT; }
     findRegistry();
-    if (g_reg) join(g_canHost);
+    if (g_reg) join(g_canHost, g_hasHud ? HM_BY_KEY | key : 0);
 }
 inline void tick(double dt) {  // from the script tick, once natives work
-    static double wait = 0, look_ = 0, lang = 0; static int tries = 0;
+    static double wait = 0, look_ = 0, lang = 0, world = 0; static int tries = 0; static bool found = false;
     if (!g_token) return;
+    if (!found) { found = true; findInput(); }
+    if (g_hasHud && (world -= dt) <= 0) { world = .1; lookAtWorld(); }
+    g_ticked = GetTickCount64();
     if ((lang -= dt) <= 0) { lang = 5; uint32_t l = 0; if (native(0x397CA033246E825A, l)) follow(l); }
     if (g_canHost && !g_hasEntry && (look_ -= dt) <= 0) {
         look_ = .5;
         if (elected() && (wait -= .5) <= 0) {  // VISE refuses entries before the first frames
             wait = 5; ++tries;
             const bool ready = g_me.host->query_capability && [] { int32_t has = 0; return g_me.host->query_capability(g_me.host->ctx, vise_str_view_t{"pause_menu", 10}, &has) == VISE_OK && has; }();
-            if (!(ready && addEntry()) && tries >= 10) { say("page: VISE did not find the pause menu; use the settings file"); g_canHost = false; giveUp(); }
+            if (!(ready && addEntry()) && tries >= 10) { say("page: VISE did not find the pause menu; only the key opens it"); g_canHost = false; giveUp(); }
         }
     }
-    if (!g_open) return;
+    if (g_closing && GetTickCount64() - g_closing > 2000) end();  // nobody is drawing any more
+    if (g_open && g_byKey && GetTickCount64() - g_seen > 1500) { say("page: it is not being drawn; closed"); close(); }
+    if (g_open && g_holding) hold();
+    if (!g_open || g_byKey) return;
     // The game clock stands still in the pause menu. If it runs, the game left the menu under us.
     uint32_t t = 0; if (!native(0x582C0998B0981713, t)) return;
     const int now = int(t);
@@ -792,7 +899,7 @@ inline void tick(double dt) {  // from the script tick, once natives work
 inline void stop() {  // from vise_plugin_shutdown, or after an error: another mod takes the entry over
     const auto* h = g_me.host; if (!h) return;
     if (g_open) close();
-    g_closing = 0; letGo();
+    end();
     if (g_hasEntry) h->unregister_pause_entry(h->ctx, g_entry);
     if (g_hasHud) h->unregister_hud(h->ctx, g_hud);
     g_hasEntry = g_hasHud = g_canHost = false; leave(); g_pen.close();
