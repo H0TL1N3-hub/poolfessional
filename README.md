@@ -92,7 +92,7 @@ Everything is in **Start > MODS**, and changes are saved at once. **Page Down** 
 | | |
 |---|---|
 | **Game build** | Made for 1.0.2.1. On any other build the plugin stays off |
-| **Mod loader** | Tested with VISE 0.9.8. Other loaders are not supported |
+| **Mod loader** | Tested with VISE 0.9.8 on Larp More Better and with VISE 1.2.2 on Vodka Continued 1.1.5 (Legacy renderer). The Native renderer is not tested: the mod may not work there, and there is no date for support. Other loaders are not supported |
 | **Other pool mods** | Not tested together, Pool+ included. Two mods that change the camera or the bet can get in each other's way |
 
 ## Languages

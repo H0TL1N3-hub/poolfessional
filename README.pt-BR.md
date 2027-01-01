@@ -92,7 +92,7 @@ O arquivo `Poolfessional.ini` guarda as mesmas opções e também o nome da pág
 | | |
 |---|---|
 | **Versão do jogo** | Feito para a 1.0.2.1. Em qualquer outra, o plugin fica desligado |
-| **Carregador** | Testado com o VISE 0.9.8. Outros não são atendidos |
+| **Carregador** | Testado com o VISE 0.9.8 no Larp More Better e com o VISE 1.2.2 no Vodka Continued 1.1.5 (renderizador Legacy). O renderizador Nativo não foi testado: o mod pode não funcionar nele, e não há previsão de suporte. Outros não são atendidos |
 | **Outros mods de sinuca** | Não testados juntos, inclusive o Pool+. Dois mods que mexem na câmera ou na aposta podem atrapalhar um ao outro |
 
 ## Idiomas

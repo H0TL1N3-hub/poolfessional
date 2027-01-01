@@ -10,7 +10,7 @@ constexpr uint32_t BALL = 0x730, BALL_STEP = 0x80;                              
 constexpr uint32_t POCKET = 0x20, POCKET_STEP = 16;
 constexpr uint32_t AXES = 0xBD020, ORIGIN = 0xBD050, CUE_HEADING = 0xBD0A4;        // the table in the world; the cue in degrees
 constexpr uint32_t SHOT_CLOCK = 0xBD0CC;                                           // -1 before the first shot, starts again at each one
-constexpr uint32_t AIMING = 0xBD0DC, CUE_IN_HAND = 0xBD0DE;                        // the second one only before the player's own shots
+constexpr uint32_t AIMING = 0xBD0DC, CUE_IN_HAND = 0xBD0DE;                        // the balls are at rest (not on every PC); the cue is in hand, only before the player's own shots
 // The statistic the game records when a match ends (STAT_POOL_GAME_ENDED)
 constexpr uint32_t kGameEnded = 0x04464590;
 constexpr uint8_t kGameEndedFirst[] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x83, 0x79, 0x10, 0x00, 0x48, 0x89, 0xCE};

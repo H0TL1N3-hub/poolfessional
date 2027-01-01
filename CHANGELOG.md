@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3 (2027-01-01)
+
+- Fix for the line and the extra cameras not working after the break on some PCs (reported on Vodka).
+
 ## 1.0.2 (2026-12-31)
 
 - New setting, **Camera buttons**: LB in place of X and RB in place of B, for when one of those does something else in your game.

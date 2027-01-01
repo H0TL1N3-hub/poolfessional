@@ -24,8 +24,8 @@ template <class F> const uint8_t* find(F good) {
     for (int i = 0; v && i < n && i < 64; ++i) if (v[i] && good(v[i])) return v[i];
     return nullptr;
 }
-const uint8_t* aiming() { return find([](const uint8_t* t) { return t[game::CUE_IN_HAND] && t[game::AIMING]; }); }
 const uint8_t* withCue() { return find([](const uint8_t* t) { return t[game::CUE_IN_HAND] != 0; }); }
+const uint8_t* aiming() { return withCue(); }  // AIMING only says that the balls came to rest: on some PCs it stays 0 with the cue in hand
 bool listed(const uint8_t* s) { return s && find([s](const uint8_t* t) { return t == s; }); }
 const uint8_t* nearest(float& far_) {  // the table closest to you, and how far it is; none when the game does not say where you are
     core::g_refused = false; const core::Point p = core::point(game::GET_ENTITY_COORDS, {core::g_ped[0], core::g_ped[1], 1}); const bool lost = core::g_refused; core::g_refused = false;
@@ -139,7 +139,10 @@ void step(double dt) {
     if (const uint8_t* t = settings::on(settings::LINE) ? aiming() : nullptr) {
         Table m; read(t, m); path(m, s.legs);
         if (!s.legs.empty()) { look(m, s.eye); for (int i = 0; i < 16; ++i) { s.ball[i] = {m.ball[i].x, m.ball[i].y}; s.there[i] = m.there[i]; } s.z = m.z; s.R = R; }
-        static bool said = false; if (!s.legs.empty() && !s.eye.ok && !said) { said = true; core::log("line: the camera could not be worked out, no line for now"); }
+        static bool said = false; static double lost = 0; lost = !s.legs.empty() && !s.eye.ok ? lost + dt : 0;  // a few frames while the camera moves are normal
+        if (lost > 2 && !said) { said = true; core::log("line: the camera could not be worked out, no line for now"); }
+        static bool noted = false; static double restless = 0; restless = t[game::AIMING] ? 0 : restless + dt;
+        if (restless > 1 && !noted) { noted = true; core::log("aim: the game does not say that the balls are at rest; going by the cue in hand"); }
     }
     std::lock_guard<std::mutex> lock(g_mx); std::swap(g_scene, s); g_aboveNow = above; g_when = GetTickCount64();
 }
